@@ -385,6 +385,9 @@
     if (pm) item.PMID = pm[1] || pm[2];
     else if (r.AN && /^\d{5,9}$/.test(r.AN[0]) && /pubmed|medline/i.exec(first(r, "DP", "DB"))) item.PMID = r.AN[0];
     var y2 = first(r, "Y2"); if (y2 && item.type === "webpage") item.accessed = parseDate(y2);
+    var notes = (r.N1 || []).concat(r.NO || [], r.M3 || []).join(" ");
+    var sid = /srb-id:\s*(R[0-9A-Z]{7})\b/.exec(notes);
+    if (sid) item.note = "srb-id: " + sid[1];
     return item;
   }
 
@@ -575,6 +578,8 @@
     if (f.isbn) item.ISBN = f.isbn;
     if (f.issn) item.ISSN = f.issn;
     if (f.abstract) item.abstract = latexToUnicode(f.abstract);
+    var sidb = /srb-id:\s*(R[0-9A-Z]{7})\b/.exec(String(f.note || "") + " " + String(f.annote || ""));
+    if (sidb) item.note = "srb-id: " + sidb[1];
     if (type === "phdthesis") item.genre = "PhD thesis";
     if (type === "mastersthesis") item.genre = "Master's thesis";
     if (f.urldate) item.accessed = parseDate(f.urldate);
@@ -589,6 +594,10 @@
     if (!Array.isArray(j)) j = j.items || [j];
     return j.filter(function (x) { return x && typeof x === "object" && (x.title || x.author); }).map(function (x) {
       var it = JSON.parse(JSON.stringify(x));
+      // el ID estable del Screener o del Repositorio se conserva (arquitectura_comun §3.1)
+      if (/^R[0-9A-Z]{7}$/.test(String(it.id || "")) && !(it.srb && it.srb.id)) {
+        it.srb = Object.assign({}, it.srb || {}, { id: it.id, idOrigin: "import" });
+      }
       delete it.id;
       if (!it.type) it.type = "article-journal";
       return it;
@@ -651,6 +660,7 @@
       if (it.PMID) add("AN", it.PMID);
       if (it.PMID) add("UR", "https://pubmed.ncbi.nlm.nih.gov/" + it.PMID + "/");
       add("AB", it.abstract); add("LA", it.language);
+      if (it.srb && it.srb.id) add("N1", "srb-id: " + it.srb.id);
       L.push("ER  - ");
       return L.join("\r\n");
     }).join("\r\n\r\n") + "\r\n";
@@ -660,6 +670,11 @@
     return JSON.stringify(items.map(function (it) {
       var c = {};
       Object.keys(it).forEach(function (k) { if (k.charAt(0) !== "_") c[k] = it[k]; });
+      // CSL-JSON con el ID estable en `id` y en `note`, como el Screener (arquitectura_comun §6)
+      if (it.srb && it.srb.id) {
+        c.id = it.srb.id;
+        if (!/srb-id:/.test(String(c.note || ""))) c.note = (c.note ? c.note + "\n" : "") + "srb-id: " + it.srb.id;
+      }
       return c;
     }), null, 2);
   }
@@ -674,6 +689,10 @@
     var y = item.issued && item.issued["date-parts"] && item.issued["date-parts"][0] ? item.issued["date-parts"][0][0] : "";
     var tk = normalizeTitleKey(item.title);
     if (tk.length > 12) keys.push("t:" + tk + ":" + y);
+    // solo un ID traído de fuera identifica por sí mismo (uno calculado por título no basta)
+    var sid = item.srb && item.srb.idOrigin === "import" ? item.srb.id : (/srb-id:\s*(R[0-9A-Z]{7})\b/.exec(String(item.note || "")) || [])[1];
+    if (!sid && /^R[0-9A-Z]{7}$/.test(String(item.id || ""))) sid = item.id;
+    if (sid) keys.push("srb:" + sid);
     return keys;
   }
 

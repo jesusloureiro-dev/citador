@@ -117,7 +117,8 @@
       "<div class='stack'><span>Referencias de ejemplo</span>" +
       "<div id='wBox' class='pastebox' contenteditable='true' data-ph='Pega aquí 3 o más referencias tal como aparecen en un artículo de la revista, una por línea.'></div>" +
       "<span class='hint'>Cuantas más, mejor; procura que alguna tenga muchos autores. Si las copias desde la web de la revista o desde Word se conservan cursivas y negritas.</span></div>" +
-      "<label class='stack'>Cómo aparecen las citas en el texto<input id='wCite' class='field' placeholder='¹,³⁻⁵   o   [1,3-5]   o   (Smith et al., 2020)' value='" + esc(wiz.cite || "") + "'></label>" +
+      "<label class='stack'>Cómo aparecen las citas en el texto<input id='wCite' class='field' placeholder='…en pacientes tratados.¹,³⁻⁵   o   …tratados [1,3-5].   o   (Smith et al., 2020)' value='" + esc(wiz.cite || "") + "'></label>" +
+      "<span class='hint'>Copia también la palabra y el punto o la coma que tiene al lado: así Citador sabe si la cita va antes o después de la puntuación.</span>" +
       "<label class='check'><input type='checkbox' id='wSup'" + (wiz.sup ? " checked" : "") + "> Los números van en superíndice</label>" +
       "<div class='row end'><button class='secondary' id='wCancel'>Cancelar</button><button class='primary' id='wGo'>Analizar ejemplos</button></div>"
     );
@@ -198,7 +199,7 @@
       "<div class='verdict " + (bad.length ? "partial" : "full") + "'><strong>" + rep.exact + " de " + rep.analyzed + "</strong> ejemplos reproducidos exactamente" +
       (rep.skipped.length ? "<span class='muted'> · " + rep.skipped.length + " sin identificar</span>" : "") + "</div>" +
       "<ul class='rules'>" + D.describe(s).map(function (d) { return "<li>" + esc(d) + "</li>"; }).join("") +
-      "<li>Citas en el texto como «" + runsHtml(ci.runs) + "»</li></ul>" +
+      "<li>Citas en el texto como «" + citeInContext(ci.runs, s.citation) + "»</li></ul>" +
       (rep.notes.length ? rep.notes.map(function (n) { return "<p class='warn'>" + esc(n) + "</p>"; }).join("") : "") +
       (bad.length ? "<details class='diffs'><summary>Ver los que no coinciden (" + bad.length + ")</summary>" + bad.map(function (c) {
         return "<div class='diff'><div><span class='muted'>Ejemplo " + (c.index + 1) + "</span> " + esc(c.original) + "</div><div><span class='muted'>Citador</span> " + diffHtml(c.original, c.rendered) + "</div></div>";
@@ -209,6 +210,13 @@
     $("wBack2").onclick = showStep1;
     $("wEdit").onclick = function () { s.name = $("wName2").value.trim() || s.name; close(); wiz.opts.onEdit(s); };
     $("wSave").onclick = function () { s.name = $("wName2").value.trim() || s.name; close(); wiz.opts.onSave(s); };
+  }
+
+  function citeInContext(runs, c) {
+    var r = E.punctuate("…tratados", ".", c);
+    var sup = runs.length === 1 && runs[0].sup;
+    if (!r) return "…tratados" + (sup ? "" : " ") + runsHtml(runs) + ".";
+    return esc(r.before) + runsHtml(runs) + esc(r.after);
   }
 
   /** Resalta en `b` lo que difiere de `a` (por palabras). */

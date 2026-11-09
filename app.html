@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Citador</title>
+  <link rel="icon" href="assets/icon-32.png">
+  <link rel="stylesheet" href="css/taskpane.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="webapp">
+  <header class="bar">
+    <a class="brand" href="app.html"><span class="logo" aria-hidden="true">[1]</span>Citador</a>
+    <div class="omnibox big">
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q" type="search" autocomplete="off" placeholder="Buscar por autor, título, revista, año, PMID… o pegar PMID / DOI" aria-label="Buscar en la biblioteca">
+    </div>
+    <button class="primary" id="btnAdd">Añadir referencias</button>
+    <button class="acctbtn" id="btnAcct" aria-label="Cuenta"><span id="acctLabel">Entrar</span><span class="syncdot" id="syncDot" aria-hidden="true"></span></button>
+  </header>
+
+  <div class="shell">
+    <nav class="side" aria-label="Bibliotecas">
+      <button class="navitem is-on" data-scope="all"><span>Toda la biblioteca</span><span class="count" id="cntAll">0</span></button>
+      <div class="navhead"><span>Proyectos</span><button class="linkbtn small" id="btnNewCol">Nuevo</button></div>
+      <div id="colNav"></div>
+      <div class="navhead"><span>Herramientas</span></div>
+      <button class="navitem" data-scope="styles"><span>Estilos de bibliografía</span></button>
+      <button class="navitem" data-scope="account"><span>Cuenta y sincronización</span></button>
+      <p class="side-foot"><a href="index.html">Instalar en Word</a></p>
+    </nav>
+
+    <main class="main">
+      <!-- Biblioteca -->
+      <section id="libView">
+        <div class="mainhead">
+          <h1 id="scopeTitle">Toda la biblioteca</h1>
+          <div class="headacts" id="scopeActs"></div>
+        </div>
+        <div class="quick" id="quick"></div>
+        <div class="toolbar">
+          <label class="check selall"><input type="checkbox" id="selAll" aria-label="Seleccionar todas"></label>
+          <span id="selInfo" class="muted">0 referencias</span>
+          <span class="tbacts" id="selActs" hidden>
+            <button class="secondary small" id="actBib">Generar bibliografía</button>
+            <select id="actToCol" class="small" aria-label="Añadir a un proyecto"></select>
+            <button class="linkbtn small" id="actFromCol" hidden>Quitar del proyecto</button>
+            <button class="linkbtn small" id="actExport">Exportar</button>
+            <button class="linkbtn small danger" id="actDel">Eliminar</button>
+          </span>
+          <select id="sortSel" class="sort" aria-label="Ordenar">
+            <option value="recent">Añadidas recientemente</option>
+            <option value="author">Autor</option>
+            <option value="year">Año</option>
+            <option value="title">Título</option>
+          </select>
+        </div>
+        <ul class="reflist applist" id="list"></ul>
+        <div class="more" id="more"></div>
+      </section>
+
+      <!-- Estilos -->
+      <section id="stylesView" hidden>
+        <div class="mainhead">
+          <h1>Estilos de bibliografía</h1>
+          <div class="headacts">
+            <label class="secondary filebtn small">Importar estilo…<input type="file" id="styleIn" accept=".json"></label>
+            <button class="primary" id="btnWizard">Crear a partir de ejemplos</button>
+          </div>
+        </div>
+        <div class="stylesgrid">
+          <ul class="stylelist" id="styleList"></ul>
+          <div class="stylepane" id="stylePane"></div>
+        </div>
+      </section>
+
+      <!-- Cuenta -->
+      <section id="accountView" hidden>
+        <div class="mainhead"><h1>Cuenta y sincronización</h1></div>
+        <div class="narrow">
+          <div id="acctBox"></div>
+          <h2>Copia de seguridad</h2>
+          <p class="hint">Descarga toda tu biblioteca, con proyectos, como archivo .citador. Sirve también para pasarla a otro equipo sin cuenta.</p>
+          <div class="row">
+            <button class="secondary" id="btnBackup">Descargar copia</button>
+            <label class="secondary filebtn">Restaurar o importar…<input type="file" id="restoreIn" accept=".citador,.json"></label>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="detail" id="detail" hidden></aside>
+  </div>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <!-- Añadir referencias -->
+  <div class="modal" id="addModal" hidden>
+    <div class="sheet wide">
+      <div class="sheethead"><h2>Añadir referencias</h2><button class="linkbtn" data-close="addModal">Cerrar</button></div>
+      <nav class="tabs inner" role="tablist">
+        <button class="tab is-on" data-addtab="ids">PMID o DOI</button>
+        <button class="tab" data-addtab="pubmed">Buscar en PubMed</button>
+        <button class="tab" data-addtab="file">Desde archivo</button>
+        <button class="tab" data-addtab="manual">A mano</button>
+      </nav>
+      <p class="hint" id="addTarget"></p>
+      <div data-addpane="ids">
+        <textarea id="idsBox" rows="5" placeholder="Pega uno o varios PMID o DOI, separados por espacios o líneas&#10;31535829&#10;10.1056/NEJMoa1911303"></textarea>
+        <div class="row end"><button class="primary" id="btnImportIds">Importar</button></div>
+      </div>
+      <div data-addpane="pubmed" hidden>
+        <div class="row nowrap"><input id="pmQ" class="field" type="search" placeholder="p. ej. quadruple therapy hypertension 2023"><button class="primary" id="btnPm">Buscar</button></div>
+        <div id="pmResults" class="pmresults"></div>
+      </div>
+      <div data-addpane="file" hidden>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileIn" multiple accept=".citador,.ris,.nbib,.txt,.bib,.bibtex,.json,.enw">
+          <strong>Elige archivos o arrástralos aquí</strong>
+          <span class="muted">Bibliotecas de Citador (.citador), RIS (EndNote, Mendeley, Zotero, Scopus, Web of Science), PubMed .nbib, BibTeX y CSL-JSON</span>
+        </label>
+      </div>
+      <div data-addpane="manual" hidden>
+        <p class="hint">Se abrirá la ficha vacía a la derecha para que la rellenes.</p>
+        <div class="row end"><button class="primary" id="btnManual">Crear referencia</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generar bibliografía -->
+  <div class="modal" id="bibModal" hidden>
+    <div class="sheet wide">
+      <div class="sheethead"><h2 id="bibTitle">Bibliografía</h2><button class="linkbtn" data-close="bibModal">Cerrar</button></div>
+      <div class="grid2">
+        <label>Estilo<select id="bibStyle"></select></label>
+        <label>Orden<select id="bibOrder"><option value="style">El del estilo</option><option value="list">Como en la lista</option><option value="alpha">Alfabético</option></select></label>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="bibDOI" checked> DOI</label>
+        <label class="check"><input type="checkbox" id="bibPMID"> PMID</label>
+        <label class="check"><input type="checkbox" id="bibNum" checked> Numerada</label>
+      </div>
+      <div class="bibout" id="bibOut" contenteditable="false"></div>
+      <div class="row end">
+        <button class="secondary" id="bibCopyText">Copiar como texto</button>
+        <button class="primary" id="bibCopy">Copiar con formato</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Diálogo genérico -->
+  <div class="modal" id="dlg" hidden>
+    <div class="sheet small">
+      <h2 id="dlgTitle"></h2>
+      <div id="dlgBody"></div>
+      <div class="row end" id="dlgActions"></div>
+    </div>
+  </div>
+
+  <!-- Asistente y editor de estilos -->
+  <div class="modal" id="styleModal" hidden>
+    <div class="sheet wide" id="styleSheet"></div>
+  </div>
+
+  <script src="js/engine.js"></script>
+  <script src="js/bib.js"></script>
+  <script src="js/importers.js"></script>
+  <script src="js/merge.js"></script>
+  <script src="js/srbid.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/styles.js"></script>
+  <script src="js/detect.js"></script>
+  <script src="js/styleui.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/webapp.js"></script>
+</body>
+</html>

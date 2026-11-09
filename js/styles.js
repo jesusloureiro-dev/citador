@@ -11,8 +11,9 @@
   function builtins() { return B.builtinStyles().map(B.completeStyle); }
 
   function userStyles() {
-    var all = S.getPref("userStyles", {}) || {};
-    return Object.keys(all).map(function (k) { return B.completeStyle(all[k]); });
+    var all = S.stylesMap();
+    return Object.keys(all).map(function (k) { return B.completeStyle(all[k]); })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "es"); });
   }
 
   function find(id) {
@@ -22,23 +23,17 @@
   }
 
   function save(style) {
-    var all = S.getPref("userStyles", {}) || {};
     var s = B.clone(style);
     delete s.builtin;
     if (!s.id || /^(vancouver|ama|apa|harvard)$/.test(s.id)) s.id = "user-" + S.newKey(6);
-    s.updated = Date.now();
-    all[s.id] = s;
-    S.setPref("userStyles", all);
-    return B.completeStyle(s);
+    return B.completeStyle(S.putStyle(s));
   }
 
   function remove(id) {
-    var all = S.getPref("userStyles", {}) || {};
-    delete all[id];
-    S.setPref("userStyles", all);
+    S.deleteStyle(id);
   }
 
-  function isMine(id) { var all = S.getPref("userStyles", {}) || {}; return !!all[id]; }
+  function isMine(id) { return !!S.stylesMap()[id]; }
 
   /** Archivo para compartir un estilo. */
   function toFile(style) {

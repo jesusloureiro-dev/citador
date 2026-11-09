@@ -220,6 +220,13 @@
       claim(isArticle ? "journal" : "container", jr, { form: jform });
     }
 
+    // URL (antes que el DOI: muchas veces es https://doi.org/<doi> y el estilo muestra el campo URL)
+    if (item.URL) {
+      var ul = text.toLowerCase().indexOf(String(item.URL).toLowerCase(), from);
+      if (ul >= 0 && !overlaps(ul, ul + item.URL.length, claimed)) {
+        claim("url", { start: ul, end: ul + item.URL.length });
+      }
+    }
     // DOI con su prefijo
     if (item.DOI) {
       var di = text.toLowerCase().indexOf(String(item.DOI).toLowerCase(), from);
@@ -229,10 +236,6 @@
         var ps = pm ? di - pm[1].length : di;
         claim("doi", { start: ps, end: di + item.DOI.length }, { form: (pm ? pm[1] : "") + "{doi}" });
       }
-    }
-    if (item.URL) {
-      var ui = text.indexOf(item.URL, from);
-      if (ui >= 0 && !overlaps(ui, ui + item.URL.length, claimed)) claim("url", { start: ui, end: ui + item.URL.length });
     }
     if (item.PMID) {
       var pr = tokenRegexFind(text, item.PMID, from, claimed);
@@ -340,6 +343,7 @@
       } else if (endStr.charAt(0) === cl) { e.suf = cl; endStr = endStr.slice(1); }
     });
     res.end = endStr;
+    res.endsWithLink = !!(els.length && /^(url|doi)$/.test(els[els.length - 1].f));
     res.elements = els;
     res.info = tail.info;
     // cursiva / negrita
@@ -476,7 +480,7 @@
       if (minTotalEt - 1 < names.max && maxNo < minTotalEt) names.max = minTotalEt - 1;
       if (maxNo >= minTotalEt) notes.push("Hay ejemplos con " + minTotalEt + " autores abreviados con «et al.» y otros con " + maxNo + " autores completos. He elegido mostrar todos hasta " + maxNo + "; revísalo si la revista dice otra cosa.");
       if (maxNo === 0) notes.push("Ningún ejemplo muestra todos los autores, así que he supuesto que se usa «et al.» a partir de " + (names.max + 1) + " autores.");
-      else if (minTotalEt - 1 > maxNo) notes.push("Con " + maxNo + " autores se ponen todos y con " + minTotalEt + " ya se usa «et al.». He elegido el límite en " + maxNo + "; revísalo si la revista dice otra cosa.");
+      else if (minTotalEt - 1 > names.max) notes.push("Con " + maxNo + " autores se ponen todos y con " + minTotalEt + " ya se usa «et al.». He elegido el límite en " + names.max + "; revísalo si la revista dice otra cosa.");
     } else {
       names.max = Math.max(20, maxNo); names.first = names.max;
       notes.push("Ningún ejemplo usa «et al.»: de momento se mostrarán todos los autores (hasta " + names.max + "). Si la revista lo limita, añade un ejemplo con muchos autores o ajústalo en el editor.");
@@ -492,7 +496,7 @@
     Object.keys(byType).forEach(function (t) { templates[t] = buildTemplate(byType[t]); });
 
     // opciones
-    var ov = { jf: {}, tc: {}, pf: {}, pd: {}, doi: {}, df: {}, end: {}, pmid: {} };
+    var ov = { jf: {}, tc: {}, pf: {}, pd: {}, doi: {}, df: {}, end: {}, pmid: {}, eal: {} };
     analyses.forEach(function (an) {
       if (an.info.journal) vote(ov.jf, an.info.journal.form);
       vote(ov.tc, an.titleCase);
@@ -501,7 +505,8 @@
       if (an.info.doi) vote(ov.doi, an.info.doi.form);
       if (an.info.pmid) vote(ov.pmid, an.info.pmid.form);
       if (an.info.year) vote(ov.df, an.info.year.dateFormat);
-      vote(ov.end, an.end);
+      if (an.endsWithLink) vote(ov.eal, an.end ? "yes" : "no");
+      else vote(ov.end, an.end);
     });
     delete ov.jf["null"]; delete ov.tc["null"];
     var numeric = !citation || citation.mode !== "author-year";
@@ -518,8 +523,29 @@
       pmidForm: winner(ov.pmid, "PMID: {pmid}"),
       dateFormat: winner(ov.df, "year"),
       end: winner(ov.end, "."),
-      endAfterLink: true
+      endAfterLink: winner(ov.eal, "yes") === "yes"
     };
+    if (!Object.keys(ov.end).length && Object.keys(ov.eal).length) options.end = winner(ov.eal, "yes") === "yes" ? "." : ".";
+
+    // iniciales de nombres compuestos: «J.-F.» o «J.F.»
+    var hy = { yes: 0, no: 0 };
+    analyses.forEach(function (an) {
+      var tpos = an.titleText ? an.text.indexOf(an.titleText) : -1;
+      var block = an.text.slice(0, tpos > 0 ? tpos : (an.authors && an.authors.end) || 0);
+      (an.item.author || []).forEach(function (a) {
+        if (!a.family || !a.given || !/[a-zà-ÿ]-[A-ZÀ-Ý]/.test(a.given)) return;
+        var at = block.indexOf(a.family);
+        var near = at >= 0 ? block.slice(at + a.family.length, at + a.family.length + 10) : "";
+        if (at < 0) {
+          var at2 = block.search(new RegExp("[A-ZÀ-Ý]\\.?-?[A-ZÀ-Ý]\\.?\\s*" + a.family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+          if (at2 >= 0) near = block.slice(at2, at2 + 6);
+        }
+        if (!near) return;
+        var ini = /[A-ZÀ-Ý]\.?(-?)\s?[A-ZÀ-Ý]/.exec(near);
+        if (ini) vote(hy, ini[1] ? "yes" : "no");
+      });
+    });
+    if ((hy.no || 0) > (hy.yes || 0)) names.initHyphen = false;
     if (Object.keys(ov.jf).length > 1) notes.push("Los ejemplos mezclan nombres de revista abreviados y completos; he elegido " + (options.journalForm === "short" ? "abreviados" : "completos") + ", con el completo cuando no hay abreviatura.");
 
     var style = B.completeStyle({
@@ -573,7 +599,37 @@
   // ---------------------------------------------------------------------------
   var SUP = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁻": "-", "⁽": "(", "⁾": ")", "˒": ",", "‒": "-" };
 
+  /**
+   * Separa la cita del texto que la rodea en un ejemplo escrito
+   * («…tratados.¹,³⁻⁵», «…tratados [1,3-5].») y deduce dónde va la puntuación.
+   */
+  function splitIntextSample(raw) {
+    var s = String(raw || "").trim();
+    var core = s, pre = "", post = "", authorBefore = false, m;
+    var supRe = /[⁰¹²³⁴⁵⁶⁷⁸⁹](?:[⁰¹²³⁴⁵⁶⁷⁸⁹⁻˒,\-–]*[⁰¹²³⁴⁵⁶⁷⁸⁹])?/;
+    if ((m = supRe.exec(s))) {
+      core = m[0]; pre = s.slice(0, m.index); post = s.slice(m.index + m[0].length);
+    } else if ((m = /[\[(][^\[\]()]*\d[^\[\]()]*[\])]/.exec(s))) {
+      core = m[0]; pre = s.slice(0, m.index); post = s.slice(m.index + m[0].length);
+      var isYear = /\d{4}/.test(core) && /[A-Za-zÀ-ÿ]{2,}/.test(core);
+      var nm = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]+(?:\s+(?:et al\.?|y cols?\.?))?)\s*$/.exec(pre);
+      if (!isYear && nm) { core = nm[1] + " " + core; pre = pre.slice(0, nm.index); authorBefore = true; }
+    }
+    var punct = null;
+    if (/^\s*[.,]/.test(post)) punct = "before";
+    else if (/[.,]\s*$/.test(pre) && pre.trim().length > 1) punct = "after";
+    return { core: core.trim(), punct: punct, authorBefore: authorBefore };
+  }
+
   function parseIntext(sample, supFlag) {
+    var split = splitIntextSample(sample);
+    var cfgPunct = split.punct;
+    var r = parseIntextCore(split.core, supFlag);
+    if (r && cfgPunct) r.punct = cfgPunct;
+    return r;
+  }
+
+  function parseIntextCore(sample, supFlag) {
     var s = String(sample || "").trim();
     if (!s) return null;
     var hasSup = /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(s);
@@ -667,7 +723,7 @@
     normMap: normMap, norm: norm, findLoose: findLoose, findTitle: findTitle,
     stripLabel: stripLabel, splitExamples: splitExamples, parseAuthors: parseAuthors,
     analyzeExample: analyzeExample, inferStyle: inferStyle, describe: describe,
-    parseIntext: parseIntext, matchLibrary: matchLibrary, identify: identify, titleCovered: titleCovered
+    parseIntext: parseIntext, parseIntextCore: parseIntextCore, matchLibrary: matchLibrary, identify: identify, titleCovered: titleCovered
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CitadorDetect = api;

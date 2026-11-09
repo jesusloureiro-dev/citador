@@ -1,0 +1,61 @@
+CITADOR — ACTIVAR LA SINCRONIZACIÓN ENTRE EQUIPOS
+==================================================
+
+Con esto, tu biblioteca, tus proyectos y tus estilos son los mismos en Word de
+escritorio, Word en el navegador, el Mac y la aplicación web (app.html).
+Se hace una sola vez y tarda unos 15 minutos. Usa Supabase, que tiene un plan gratuito.
+
+1. CREAR EL PROYECTO
+   a) Entra en https://supabase.com y pulsa «Start your project».
+      Puedes entrar con tu cuenta de GitHub.
+   b) Pulsa «New project»:
+      - Name: citador
+      - Database Password: pulsa «Generate a password» y guárdala en un sitio seguro
+        (Citador no la necesita, pero Supabase te la pedirá para algunas tareas).
+      - Region: una de Europa (por ejemplo, «Central EU (Frankfurt)»).
+      - Plan: Free.
+   c) Pulsa «Create new project» y espera uno o dos minutos.
+
+2. CREAR LA TABLA
+   a) En el menú de la izquierda, entra en «SQL Editor» y pulsa «New query».
+   b) Abre el archivo supabase.sql de esta carpeta, copia TODO su contenido y pégalo.
+   c) Pulsa «Run». Debe decir «Success. No rows returned».
+
+3. QUE EL EMAIL TRAIGA UN CÓDIGO (y no un enlace)
+   a) Ve a «Authentication» → «Emails» (o «Email Templates») → «Magic Link».
+   b) Sustituye el contenido del mensaje («Body») por:
+         <h2>Tu código de Citador</h2>
+         <p>Escribe este código en Citador: <strong>{{ .Token }}</strong></p>
+         <p>Caduca en una hora. Si no lo has pedido tú, ignora este mensaje.</p>
+   c) Asunto («Subject»): Tu código de Citador
+   d) Pulsa «Save».
+
+4. COPIAR LAS DOS CLAVES
+   a) Ve a «Project Settings» (rueda dentada) → «API» o «API Keys».
+   b) Copia:
+      - Project URL (algo como https://abcdefgh.supabase.co)
+      - la clave «anon public» o «publishable».
+      ¡OJO! Nunca uses la clave «service_role» ni ninguna «secret».
+
+5. PONERLAS EN CITADOR
+   a) En GitHub, abre tu repositorio citador → carpeta js → archivo config.js.
+   b) Pulsa el lápiz («Edit this file»).
+   c) Pega los dos valores entre las comillas:
+         supabaseUrl: "https://abcdefgh.supabase.co",
+         supabaseAnonKey: "eyJ...."
+   d) Pulsa «Commit changes». En un par de minutos estará activo.
+
+6. ENTRAR
+   En la aplicación web (…/citador/app.html → «Cuenta y sincronización») o en Word
+   (panel de Citador → pestaña Biblioteca → «Mi cuenta»): escribe tu email, pulsa
+   «Enviar código» y escribe el código que te llega. Repite en cada equipo con el
+   mismo email. La primera vez, lo que tengas en cada equipo se junta.
+
+A TENER EN CUENTA
+- Plan gratuito: si el proyecto pasa una semana sin uso, Supabase lo pausa. Se
+  reactiva desde su web con un botón; no se pierde nada.
+- El envío de emails incluido en Supabase está limitado a unos pocos por hora.
+  Para ti basta; para la versión comercial habrá que conectar un servicio de
+  correo propio (Authentication → SMTP).
+- Siempre puedes hacer una copia de seguridad desde la aplicación web:
+  «Cuenta y sincronización» → «Descargar copia».

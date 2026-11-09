@@ -22,17 +22,19 @@
     etAlMin: 3,            // a partir de cuántos autores se usa "et al."
     etAl: "et al.",
     and: "&",              // conector de dos autores
+    punct: "keep",         // cita respecto a . , ; :  "before" (texto¹.) | "after" (texto.¹) | "keep"
     autoFromStyle: true    // ajustar al elegir estilo de bibliografía
   };
 
   var PRESETS = [
-    { id: "brackets", label: "Corchetes", cfg: { mode: "number", enclose: "brackets", sup: false } },
-    { id: "parens", label: "Paréntesis", cfg: { mode: "number", enclose: "parens", sup: false } },
-    { id: "sup", label: "Superíndice", cfg: { mode: "number", enclose: "none", sup: true } },
-    { id: "author-year", label: "Autor, año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", " } },
-    { id: "author-year-nc", label: "Autor año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: " " } },
-    { id: "author-number", label: "Autor + número", cfg: { mode: "author-number", enclose: "brackets", sup: false } },
-    { id: "author-sup", label: "Autor + superíndice", cfg: { mode: "author-number", enclose: "none", sup: true } }
+    { id: "brackets", label: "Corchetes", cfg: { mode: "number", enclose: "brackets", sup: false, punct: "before" } },
+    { id: "parens", label: "Paréntesis", cfg: { mode: "number", enclose: "parens", sup: false, punct: "before" } },
+    { id: "sup-after", label: "Superíndice tras el punto", cfg: { mode: "number", enclose: "none", sup: true, punct: "after" } },
+    { id: "sup-before", label: "Superíndice antes del punto", cfg: { mode: "number", enclose: "none", sup: true, punct: "before" } },
+    { id: "author-year", label: "Autor, año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", punct: "before" } },
+    { id: "author-year-nc", label: "Autor año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: " ", punct: "before" } },
+    { id: "author-number", label: "Autor + número", cfg: { mode: "author-number", enclose: "brackets", sup: false, punct: "before" } },
+    { id: "author-sup", label: "Autor + superíndice", cfg: { mode: "author-number", enclose: "none", sup: true, punct: "before" } }
   ];
 
   function assign(target) {
@@ -57,6 +59,57 @@
     cfg = normalizeIntext(cfg);
     for (var i = 0; i < PRESETS.length; i++) if (presetMatches(PRESETS[i], cfg)) return PRESETS[i].id;
     return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Puntuación junto a la cita: texto¹. / texto.¹ / texto [1].
+  // ---------------------------------------------------------------------------
+  // Abreviaturas cuyo punto no es final de frase («et al.¹» no se toca)
+  var ABBREV = /(?:^|[\s(])(?:al|etc|e\.g|i\.e|vs|cols?|figs?|tab|p|pp|dr|dra|sr|sra|aprox|approx|ref|refs|no|n|vol|cap|ed|eds|ibid)\.\s*$|(?:^|[\s(])[A-Za-zÀ-ÿ]\.\s*$/i;
+
+  /**
+   * Decide dónde va el signo (. , ; :) que toca a la cita.
+   * before: texto inmediatamente anterior a la cita; after: texto inmediatamente posterior.
+   * Devuelve {before, after} con el texto corregido, o null si no hay que cambiar nada.
+   * «after» sigue la regla AMA: detrás del punto y la coma, delante de ; y :.
+   */
+  function punctuate(before, after, cfgIn) {
+    var cfg = normalizeIntext(cfgIn);
+    var mode = cfg.punct;
+    if (!mode || mode === "keep") return null;
+    before = before || ""; after = after || "";
+    var sup = !!cfg.sup && cfg.mode !== "author-year";
+    var gap = sup ? "" : " ";
+    function want(p) { return p === ";" || p === ":" ? "before" : mode; }
+    var nb = before, na = after;
+    var mb = /([.,;:])(\s*)$/.exec(before);
+    var ma = /^(\s*)([.,;:])/.exec(after);
+    if (mb && want(mb[1]) === "before" && !ma && !(mb[1] === "." && ABBREV.test(before))) {
+      nb = before.slice(0, mb.index);
+      na = mb[1] + (after && !/^\s/.test(after) && mb[2] ? " " : "") + after;
+    } else if (ma && want(ma[2]) === "after" && !mb) {
+      nb = before.replace(/\s+$/, "") + ma[2];
+      na = after.slice(ma[0].length);
+    }
+    // espacio entre el texto y la cita: ninguno con superíndice, uno con corchetes o paréntesis
+    if (nb && !/[\n\r\t]$/.test(nb)) {
+      var core = nb.replace(/[ \u00a0]+$/, "");
+      if (core) nb = core + (sup || /[(\[\u2014\u2013-]$/.test(core) ? "" : gap);
+    }
+    if (nb === before && na === after) return null;
+    return { before: nb, after: na };
+  }
+
+  /** Diferencias mínimas entre el texto viejo y el nuevo (para tocar solo lo necesario). */
+  function tailDiff(oldS, newS) {
+    var k = 0;
+    while (k < oldS.length && k < newS.length && oldS.charAt(k) === newS.charAt(k)) k++;
+    return { del: oldS.slice(k), ins: newS.slice(k) };
+  }
+  function headDiff(oldS, newS) {
+    var k = 0;
+    while (k < oldS.length && k < newS.length && oldS.charAt(oldS.length - 1 - k) === newS.charAt(newS.length - 1 - k)) k++;
+    return { del: oldS.slice(0, oldS.length - k), ins: newS.slice(0, newS.length - k) };
   }
 
   // ---------------------------------------------------------------------------
@@ -224,9 +277,29 @@
     var ctx = { cfg: cfg, items: items, numbers: numbers, suffix: suffix || {}, noDate: noDate };
     var rendered = citations.map(function (c) {
       var runs = renderCitation(c, ctx);
-      return { cid: c.cid, runs: runs, text: runsToText(runs) };
+      var shown = displayOrder(c, ctx);
+      return { cid: c.cid, runs: runs, text: runsToText(runs), order: shown,
+        nums: cfg.mode === "author-year" ? null : shown.map(function (id) { return numbers[id] || null; }) };
     });
     return { order: order, numbers: numbers, citations: rendered };
+  }
+
+  /** Referencias de una cita en el orden en que aparecen escritas (mismo criterio que renderCitation). */
+  function displayOrder(cite, ctx) {
+    var cfg = ctx.cfg, items = ctx.items;
+    var ids = (cite.ids || []).filter(function (id) { return items[id]; });
+    if (cfg.mode === "number" && !cite.narrative) {
+      return ids.slice().sort(function (a, b) { return (ctx.numbers[a] || 0) - (ctx.numbers[b] || 0); })
+        .filter(function (id, i, arr) { return i === 0 || ctx.numbers[id] !== ctx.numbers[arr[i - 1]]; });
+    }
+    if (cfg.mode === "author-year" && !cite.narrative && ids.length > 1 && cfg.sortMulti !== false) {
+      var ay = function (id) { return yearOf(items[id], ctx.noDate) + (ctx.suffix[id] || ""); };
+      return ids.slice().sort(function (a, b) {
+        var la = authorLabel(items[a], cfg).toLowerCase(), lb = authorLabel(items[b], cfg).toLowerCase();
+        return la < lb ? -1 : la > lb ? 1 : (ay(a) < ay(b) ? -1 : ay(a) > ay(b) ? 1 : 0);
+      });
+    }
+    return ids;
   }
 
   function sameFmt(a, b) {
@@ -327,6 +400,7 @@
     DEFAULT_INTEXT: DEFAULT_INTEXT,
     PRESETS: PRESETS,
     normalizeIntext: normalizeIntext,
+    punctuate: punctuate, tailDiff: tailDiff, headDiff: headDiff,
     matchPreset: matchPreset,
     authorLabel: authorLabel,
     yearOf: yearOf,

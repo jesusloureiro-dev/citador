@@ -87,7 +87,7 @@
     }
     var out = "";
     parts.forEach(function (p, i) {
-      if (p === "-") { out = out.replace(/\s+$/, ""); out += "-"; return; }
+      if (p === "-") { if (cfg.initHyphen === false) return; out = out.replace(/\s+$/, ""); out += "-"; return; }
       var prev = parts[i - 1];
       if (out && prev !== "-" && cfg.initSpace) out += " ";
       out += p + (cfg.initPeriod ? "." : "");
@@ -376,7 +376,7 @@
   var BUILTIN = [
     {
       id: "vancouver", name: "Vancouver (ICMJE)", builtin: true,
-      citation: { mode: "number", enclose: "brackets", sup: false, compress: true, dash: "-", numSep: "," },
+      citation: { mode: "number", enclose: "brackets", sup: false, compress: true, dash: "-", numSep: ",", punct: "before" },
       names: VANCOUVER_NAMES,
       options: { label: "{n}.", order: "appearance", journalForm: "short", titleCase: "as-is", pageFormat: "minimal", pageDash: "-", doiForm: "doi:{doi}", end: ".", endAfterLink: false },
       templates: {
@@ -389,7 +389,7 @@
     },
     {
       id: "ama", name: "AMA 11.ª edición", builtin: true,
-      citation: { mode: "number", enclose: "none", sup: true, compress: true, dash: "-", numSep: "," },
+      citation: { mode: "number", enclose: "none", sup: true, compress: true, dash: "-", numSep: ",", punct: "after" },
       names: { form: "family-initials", sortSep: " ", initPeriod: false, initSpace: false, delim: ", ", last: ", ", max: 6, first: 3, etAl: ", et al" },
       options: { label: "{n}.", order: "appearance", journalForm: "short", titleCase: "as-is", pageFormat: "full", pageDash: "-", doiForm: "doi:{doi}", end: ".", endAfterLink: false },
       templates: {
@@ -402,7 +402,7 @@
     },
     {
       id: "apa", name: "APA 7.ª edición", builtin: true,
-      citation: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", multiSep: "; ", etAlMin: 3, etAl: "et al.", and: "&" },
+      citation: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", multiSep: "; ", etAlMin: 3, etAl: "et al.", and: "&", punct: "before" },
       names: { form: "family-initials", sortSep: ", ", initPeriod: true, initSpace: true, delim: ", ", last: ", & ", max: 20, first: 19, etAl: ", et al." },
       options: { label: "", hanging: true, order: "alphabetical", journalForm: "full", titleCase: "as-is", pageFormat: "full", pageDash: "–", doiForm: "https://doi.org/{doi}", end: ".", endAfterLink: false, noDate: "n.d." },
       templates: {
@@ -415,7 +415,7 @@
     },
     {
       id: "harvard", name: "Harvard", builtin: true,
-      citation: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", multiSep: "; ", etAlMin: 4, etAl: "et al.", and: "and" },
+      citation: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", multiSep: "; ", etAlMin: 4, etAl: "et al.", and: "and", punct: "before" },
       names: { form: "family-initials", sortSep: ", ", initPeriod: true, initSpace: false, delim: ", ", last: " and ", max: 20, first: 20, etAl: " et al." },
       options: { label: "", hanging: true, order: "alphabetical", journalForm: "full", titleCase: "as-is", pageFormat: "full", pageDash: "–", doiForm: "doi:{doi}", end: ".", endAfterLink: false, noDate: "no date" },
       templates: {

@@ -271,3 +271,10 @@ body.demo .pane { width: 360px; flex: none; height: 100vh; overflow: auto; borde
 .tpl .fmt button:hover { color: var(--text); }
 .tpl .fmt .rm:hover { color: var(--danger); }
 .exportfmt { display: flex; flex-direction: column; }
+
+/* ---- cuenta y sincronización ---- */
+.acct { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.acct-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.acct-in { flex: 1; min-width: 0; }
+.acct-in.code { letter-spacing: .2em; font-variant-numeric: tabular-nums; }
+#acctBox .row { flex-wrap: nowrap; }

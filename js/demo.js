@@ -31,6 +31,25 @@
 
   var selCb = null;
 
+  /** Párrafos del documento de prueba, en orden (como body.paragraphs). */
+  function blocks() {
+    return Array.prototype.slice.call(docEl.children).filter(function (el) {
+      return /^(P|H1|H2|H3|LI)$/.test(el.tagName) && !el.classList.contains("demo-hint");
+    });
+  }
+
+  /** Rango DOM entre dos posiciones de texto de un elemento. */
+  function rangeAt(el, from, to) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), pos = 0, n, r = document.createRange(), started = false;
+    while ((n = walker.nextNode())) {
+      var len = n.nodeValue.length;
+      if (!started && from <= pos + len) { r.setStart(n, from - pos); started = true; }
+      if (started && to <= pos + len) { r.setEnd(n, to - pos); return r; }
+      pos += len;
+    }
+    return null;
+  }
+
   function ccs() { return Array.prototype.slice.call(docEl.querySelectorAll("[data-tag]")); }
 
   function currentCc() {
@@ -54,6 +73,22 @@
     }).join("");
   }
 
+  function textNode(el, side) {
+    var n = side === "before" ? el.previousSibling : el.nextSibling;
+    if (n && n.nodeType === 3) return n;
+    var t = document.createTextNode("");
+    el.parentNode.insertBefore(t, side === "before" ? el : el.nextSibling);
+    return t;
+  }
+
+  function punctDom(el, intext) {
+    var b = textNode(el, "before"), a = textNode(el, "after");
+    var r = window.CitadorEngine.punctuate(b.nodeValue.replace(/\u00a0/g, " "), a.nodeValue.replace(/\u00a0/g, " "), intext);
+    if (!r) return;
+    b.nodeValue = r.before.replace(/ $/, "\u00a0");
+    a.nodeValue = r.after;
+  }
+
   var adapter = {
     name: "demo",
     refresh: function (compute) {
@@ -73,6 +108,7 @@
             c.el.dataset.tag = W.citationTag(c.cid, r.ids);
             c.el.innerHTML = runsHtml(r.runs);
           });
+          if (out.intext) cits.forEach(function (c) { punctDom(c.el, out.intext); });
           bibs.forEach(function (b) {
             var L = out.bibLayout;
             if (!L || !L.paragraphs.length) { b.innerHTML = "<p><i>La bibliografía aparecerá aquí cuando insertes citas.</i></p>"; return; }
@@ -138,7 +174,57 @@
       });
       return Promise.resolve(n);
     },
+    readForConversion: function () {
+      var paras = blocks().map(function (el) {
+        var runs = [];
+        (function walk(n, sup) {
+          Array.prototype.forEach.call(n.childNodes, function (c) {
+            if (c.nodeType === 3) runs.push({ t: c.nodeValue.replace(/ /g, " "), i: false, b: false, sup: !!sup });
+            else if (c.nodeType === 1) walk(c, sup || c.tagName === "SUP");
+          });
+        })(el, false);
+        return { text: runs.map(function (r) { return r.t; }).join(""), runs: runs, style: el.tagName === "P" ? "" : el.tagName };
+      });
+      return Promise.resolve({ paragraphs: paras, fields: [], wordTexts: paras.map(function (p) { return p.text; }) });
+    },
+    applyConversion: function (ops, bib) {
+      var els = blocks(), n = 0;
+      // de atrás hacia delante para que las posiciones no se muevan
+      ops.slice().sort(function (a, b) { return b.p - a.p || b.from - a.from; }).forEach(function (op) {
+        var el = els[op.p];
+        var r = el && rangeAt(el, op.from, op.to);
+        if (!r || r.toString() !== op.text) { op.notFound = true; return; }
+        var span = document.createElement("span");
+        span.className = "cc"; span.contentEditable = "false";
+        span.dataset.tag = W.citationTag(op.cid, op.keys);
+        span.appendChild(r.extractContents());
+        r.insertNode(span);
+        n++;
+      });
+      var done = false;
+      if (bib && els[bib.from]) {
+        var d = document.createElement("div");
+        d.className = "cc cc-bib"; d.contentEditable = "false"; d.dataset.tag = W.TAG_BIB;
+        els[bib.from].parentNode.insertBefore(d, els[bib.from]);
+        if (bib.replace) for (var i = bib.from; i <= bib.to; i++) els[i].remove();
+        done = true;
+      }
+      return Promise.resolve({ converted: n, notFound: ops.filter(function (o) { return o.notFound; }).length, bibliography: done });
+    },
     onSelectionChange: function (cb) { selCb = cb; },
+    /** Cargar un manuscrito de prueba: [{text, runs, style}] */
+    _loadParagraphs: function (paras) {
+      docEl.innerHTML = paras.map(function (p) {
+        var tag = /heading|ttulo|^H\d/i.test(p.style || "") ? "h2" : "p";
+        var inner = (p.runs && p.runs.length ? p.runs : [{ t: p.text }]).map(function (r) {
+          var t = String(r.t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+          if (r.i) t = "<i>" + t + "</i>";
+          if (r.sup) t = "<sup>" + t + "</sup>";
+          return t;
+        }).join("");
+        return "<" + tag + ">" + (inner || "<br>") + "</" + tag + ">";
+      }).join("");
+    },
     // para las pruebas automáticas
     _select: function (el) {
       var r = document.createRange();

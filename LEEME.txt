@@ -40,3 +40,16 @@ Novedades de la versión 2:
 - Crear estilos a partir de referencias de ejemplo (Formato > Crear un estilo a partir de ejemplos).
 - Cada documento guarda dentro sus referencias, sus citas y su estilo: quien lo abra con
   Citador lo tiene todo. Bibliotecas con nombre y archivos .citador para compartirlas.
+
+Aplicación web (sin Word): https://TU-USUARIO.github.io/citador/app.html
+Para tener la misma biblioteca en todos tus equipos, sigue GUIA-SINCRONIZACION.txt.
+
+Convertir un manuscrito hecho con EndNote, Mendeley o Zotero:
+1. Pasa la lista de referencias del manuscrito por el buscador de referencias y exporta
+   la biblioteca (.citador).
+2. Si el documento aún tiene los campos de EndNote, conviértelo antes en texto
+   (EndNote > Convert Citations and Bibliography > Convert to Plain Text). En Mendeley o
+   Zotero: Unlink citations / Desvincular citas.
+3. En el Citador: Biblioteca > Convertir citas del documento… y elige ese archivo .citador.
+   Verás un resumen (citas emparejadas, estilo detectado y diferencias) antes de cambiar nada.
+Reconoce citas autor-año entre paréntesis, [1], (1) y superíndices. Guarda antes una copia.
