@@ -30,6 +30,8 @@
     { id: "pmid", label: "PMID" },
     { id: "url", label: "URL" },
     { id: "accessed", label: "Fecha de consulta" },
+    { id: "event", label: "Congreso" },
+    { id: "eventplace", label: "Lugar del congreso" },
     { id: "genre", label: "Tipo de documento" }
   ];
 
@@ -44,6 +46,35 @@
   ];
 
   var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTHS_EN_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+  /**
+   * Formas de escribir una fecha completa (fecha de consulta de una web, por ejemplo).
+   * dp = [año, mes, día] (mes y día opcionales).
+   */
+  var DATE_FORMS = [
+    { id: "ymd-abbr", label: "2024 Mar 3" },
+    { id: "mdy-full", label: "March 3, 2024" },
+    { id: "mdy-abbr", label: "Mar 3, 2024" },
+    { id: "dmy-full", label: "3 March 2024" },
+    { id: "dmy-es", label: "3 de marzo de 2024" },
+    { id: "dmy-num", label: "03/03/2024" },
+    { id: "iso", label: "2024-03-03" }
+  ];
+  function formatDate(dp, form) {
+    if (!dp || !dp[0]) return "";
+    var y = dp[0], m = dp[1], d = dp[2], two = function (n) { return (n < 10 ? "0" : "") + n; };
+    switch (form) {
+      case "mdy-full": return m ? MONTHS_EN_FULL[m - 1] + (d ? " " + d + "," : "") + " " + y : String(y);
+      case "mdy-abbr": return m ? MONTHS_EN[m - 1] + (d ? " " + d + "," : "") + " " + y : String(y);
+      case "dmy-full": return m ? (d ? d + " " : "") + MONTHS_EN_FULL[m - 1] + " " + y : String(y);
+      case "dmy-es": return m ? (d ? d + " de " : "") + MONTHS_ES[m - 1] + " de " + y : String(y);
+      case "dmy-num": return m ? (d ? two(d) + "/" : "") + two(m) + "/" + y : String(y);
+      case "iso": return y + (m ? "-" + two(m) + (d ? "-" + two(d) : "") : "");
+      default: return y + (m ? " " + MONTHS_EN[m - 1] : "") + (d ? " " + d : "");
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Nombres
@@ -253,9 +284,11 @@
       case "accessed": {
         var a = item.accessed && item.accessed["date-parts"] && item.accessed["date-parts"][0];
         if (!a) return "";
-        return a[0] + (a[1] ? " " + MONTHS_EN[a[1] - 1] : "") + (a[2] ? " " + a[2] : "");
+        return formatDate(a, o.accessedForm || "ymd-abbr");
       }
       case "genre": return item.genre || "";
+      case "event": return item["event-title"] || item.event || "";
+      case "eventplace": return item["event-place"] || "";
       default: return item[f] ? String(item[f]) : "";
     }
   }
@@ -391,7 +424,7 @@
       id: "ama", name: "AMA 11.ª edición", builtin: true,
       citation: { mode: "number", enclose: "none", sup: true, compress: true, dash: "-", numSep: ",", punct: "after" },
       names: { form: "family-initials", sortSep: " ", initPeriod: false, initSpace: false, delim: ", ", last: ", ", max: 6, first: 3, etAl: ", et al" },
-      options: { label: "{n}.", order: "appearance", journalForm: "short", titleCase: "as-is", pageFormat: "full", pageDash: "-", doiForm: "doi:{doi}", end: ".", endAfterLink: false },
+      options: { label: "{n}.", order: "appearance", journalForm: "short", titleCase: "as-is", pageFormat: "full", pageDash: "-", doiForm: "doi:{doi}", end: ".", endAfterLink: false, accessedForm: "mdy-full" },
       templates: {
         "article-journal": [el("authors"), el("title", ". "), el("journal", ". ", "", { i: true }), el("year", ". "), el("volume", ";"), el("issue", "(", ")"), el("pages", ":"), el("doi", ". ")],
         "book": [el("authors"), el("title", ". ", "", { i: true }), el("edition", ". ", " ed"), el("publisher", ". "), el("year", "; ")],
@@ -417,7 +450,7 @@
       id: "harvard", name: "Harvard", builtin: true,
       citation: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", multiSep: "; ", etAlMin: 4, etAl: "et al.", and: "and", punct: "before" },
       names: { form: "family-initials", sortSep: ", ", initPeriod: true, initSpace: false, delim: ", ", last: " and ", max: 20, first: 20, etAl: " et al." },
-      options: { label: "", hanging: true, order: "alphabetical", journalForm: "full", titleCase: "as-is", pageFormat: "full", pageDash: "–", doiForm: "doi:{doi}", end: ".", endAfterLink: false, noDate: "no date" },
+      options: { label: "", hanging: true, order: "alphabetical", journalForm: "full", titleCase: "as-is", pageFormat: "full", pageDash: "–", doiForm: "doi:{doi}", end: ".", endAfterLink: false, noDate: "no date", accessedForm: "dmy-full" },
       templates: {
         "article-journal": [el("authors"), el("year", " (", ")"), el("title", " '", "'"), el("journal", ", ", "", { i: true }), el("volume", ", "), el("issue", "(", ")"), el("pages", ", pp. "), el("doi", ". ")],
         "book": [el("authors"), el("year", " (", ")"), el("title", " ", "", { i: true }), el("edition", ". ", " edn"), el("place", ". "), el("publisher", ": ")],
@@ -459,7 +492,8 @@
     sentenceCase: sentenceCase, titleCase: titleCase, applyCase: applyCase,
     pagesValue: pagesValue, fieldValue: fieldValue, yearValue: yearValue,
     renderItem: renderItem, textOf: textOf, makeBibliography: makeBibliography,
-    builtinStyles: builtinStyles, completeStyle: completeStyle, templateFor: templateFor, clone: clone
+    builtinStyles: builtinStyles, completeStyle: completeStyle, templateFor: templateFor, clone: clone,
+    formatDate: formatDate, DATE_FORMS: DATE_FORMS
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CitadorBib = api;

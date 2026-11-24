@@ -60,3 +60,12 @@ Convertir citas escritas a mano (o de EndNote, Mendeley, Zotero ya convertidas e
 Reconoce [1], (1), superíndices, ¹²³, rangos y listas, en el texto, tablas y notas al pie
 (las notas al pie, solo en las versiones de Word que dejan editarlas desde un complemento, como
 Microsoft 365 actualizado; si no, el Citador avisa y las deja como texto). También autor-año.
+
+Crear un estilo a partir de ejemplos (Formato > Crear un estilo a partir de ejemplos):
+- Hay una caja por tipo de referencia: artículos (obligatorio, al menos dos), libros, capítulos,
+  páginas web, informes y guías (EMA, OMS, fichas técnicas…) y abstracts de congreso.
+- Los artículos, libros y capítulos se buscan en tu biblioteca y en Crossref. Lo que no se encuentra
+  (casi siempre las webs y las guías) se lee del propio ejemplo y se muestra en un formulario para
+  que revises los datos antes de deducir el estilo.
+- Reconoce la fecha de consulta en varios formatos (2026 Mar 3, March 3, 2026, 3 de marzo de 2026…);
+  en el editor de estilos se puede cambiar en «Fecha de consulta (webs)».

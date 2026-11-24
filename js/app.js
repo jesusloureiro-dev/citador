@@ -201,6 +201,11 @@
       renderLibList();
       renderEditPanel();
       renderBibPreview();
+      var pr = res && res.punct;
+      if (pr && (pr.failed || pr.error)) {
+        status("No pude mover la puntuación junto a " + plural(pr.failed || 1, "cita", "citas") +
+          (pr.error ? " (Word: " + pr.error + ")" : "") + ". Las citas están bien; revisa el punto a mano.", "error", true);
+      }
     });
   }
 

@@ -210,16 +210,7 @@
     }
     function claim(f, r, extra) { if (!r) return false; claimed.push(r); found.push({ f: f, start: r.start, end: r.end }); if (extra) info[f] = extra; return true; }
 
-    // revista o libro contenedor
-    var isArticle = /article/.test(item.type || "article-journal");
-    var full = item["container-title"], short = item["container-title-short"];
-    var jr = null, jform = null;
-    if (short) { jr = looseFree(short); if (jr) jform = full && norm(full) !== norm(short) ? "short" : null; }
-    if (!jr && full) { jr = looseFree(full); if (jr) jform = short && norm(full) !== norm(short) ? "full" : null; }
-    if (jr) {
-      claim(isArticle ? "journal" : "container", jr, { form: jform });
-    }
-
+    // URL y DOI primero (antes que la revista o el sitio web, que podría encontrarse dentro de la dirección)
     // URL (antes que el DOI: muchas veces es https://doi.org/<doi> y el estilo muestra el campo URL)
     if (item.URL) {
       var ul = text.toLowerCase().indexOf(String(item.URL).toLowerCase(), from);
@@ -237,6 +228,17 @@
         claim("doi", { start: ps, end: di + item.DOI.length }, { form: (pm ? pm[1] : "") + "{doi}" });
       }
     }
+    // revista o libro contenedor
+    var isArticle = /article/.test(item.type || "article-journal");
+    var full = item["container-title"], short = item["container-title-short"];
+    var jr = null, jform = null;
+    // primero la forma completa: si no, «Lancet» se encontraría dentro de «The Lancet»
+    if (full) { jr = looseFree(full); if (jr) jform = short && norm(full) !== norm(short) ? "full" : null; }
+    if (!jr && short) { jr = looseFree(short); if (jr) jform = full && norm(full) !== norm(short) ? "short" : null; }
+    if (jr) {
+      claim(isArticle ? "journal" : "container", jr, { form: jform });
+    }
+
     if (item.PMID) {
       var pr = tokenRegexFind(text, item.PMID, from, claimed);
       if (pr) {
@@ -244,6 +246,40 @@
         claim("pmid", { start: pp ? pr.start - pp[1].length : pr.start, end: pr.end }, { form: (pp ? pp[1] : "") + "{pmid}" });
       }
     }
+    // fecha de consulta (antes que el año, que si no se quedaría con el de esta fecha)
+    var acc = item.accessed && item.accessed["date-parts"] && item.accessed["date-parts"][0];
+    if (acc && acc[0]) {
+      var lowT = text.toLowerCase();
+      var forms = (B.DATE_FORMS || []).map(function (d) { return d.id; });
+      for (var fi = 0; fi < forms.length; fi++) {
+        var ds = B.formatDate(acc, forms[fi]).toLowerCase(), ai = lowT.indexOf(ds, from);
+        while (ai >= 0 && overlaps(ai, ai + ds.length, claimed)) ai = lowT.indexOf(ds, ai + 1);
+        if (ai >= 0 && !/\d/.test(lowT.charAt(ai + ds.length)) && !/\d/.test(lowT.charAt(ai - 1))) { claim("accessed", { start: ai, end: ai + ds.length }, { form: forms[fi] }); break; }
+      }
+    }
+    // editores de un libro (capítulos): del primer apellido al último, con sus iniciales
+    if (item.editor && item.editor.length) {
+      var es = null, ee = null;
+      item.editor.forEach(function (ed) {
+        var fam = ed.family || ed.literal;
+        if (!fam) return;
+        var r = looseFree(fam);
+        if (!r) return;
+        if (es == null || r.start < es) es = r.start;
+        if (ee == null || r.end > ee) ee = r.end;
+      });
+      if (es != null) {
+        var ini = /^,?\s?(?:[A-ZÀ-Ý]\.?\s?-?){1,4}(?=[,.;:\s]|$)/.exec(text.slice(ee));
+        if (ini) ee += ini[0].length;
+        var pre = /(?:[A-ZÀ-Ý]\.\s?-?){1,4}\s?$/.exec(text.slice(Math.max(from, es - 10), es));
+        if (pre) es -= pre[0].length;
+        // «S. J. Ryan» (iniciales delante) o «Ryan SJ» / «Ryan, S. J.»
+        if (!overlaps(es, ee, claimed)) claim("editors", { start: es, end: ee }, { form: pre ? "initials-family" : null });
+      }
+    }
+    // congreso (comunicaciones y abstracts)
+    if (item["event-title"]) { var evr = looseFree(item["event-title"]); if (evr) claim("event", evr); }
+    if (item["event-place"]) { var epr = looseFree(item["event-place"]); if (epr) claim("eventplace", epr); }
     // páginas
     var pv = pageVariants(item.page);
     for (var i = 0; i < pv.length; i++) {
@@ -334,8 +370,19 @@
     var endStr = text.slice(prevEnd).replace(/\s+$/, "");
     // cierres de paréntesis, corchetes y comillas: pertenecen al campo que abren
     var PAIRS = { "(": ")", "[": "]", "'": "'", "\u2018": "\u2019", "\u201c": "\u201d", "\"": "\"", "\u00ab": "\u00bb" };
+    // la última apertura sin cerrar del texto previo («(», «[», comillas), aunque lleve texto detrás: « (Accessed: »
+    function openOf(pre) {
+      var stack = [];
+      for (var k = 0; k < pre.length; k++) {
+        var ch = pre.charAt(k);
+        if (stack.length && PAIRS[stack[stack.length - 1]] === ch && ch !== stack[stack.length - 1]) stack.pop();
+        else if (PAIRS[ch] && PAIRS[ch] !== ch) stack.push(ch);
+        else if (PAIRS[ch] === ch) { if (stack.length && stack[stack.length - 1] === ch) stack.pop(); else if (k === pre.length - 1) stack.push(ch); }
+      }
+      return stack.length ? stack[stack.length - 1] : "";
+    }
     els.forEach(function (e, i) {
-      var op = e.pre.slice(-1);
+      var op = openOf(e.pre);
       if (!PAIRS[op]) return;
       var cl = PAIRS[op];
       if (i + 1 < els.length) {
@@ -421,7 +468,7 @@
   }
 
   function hasValue(item, f) {
-    var map = { journal: "container-title", container: "container-title", year: "issued", volume: "volume", issue: "issue", pages: "page", doi: "DOI", pmid: "PMID", url: "URL", publisher: "publisher", place: "publisher-place", edition: "edition", authors: "author", title: "title" };
+    var map = { journal: "container-title", container: "container-title", year: "issued", volume: "volume", issue: "issue", pages: "page", doi: "DOI", pmid: "PMID", url: "URL", publisher: "publisher", place: "publisher-place", edition: "edition", authors: "author", title: "title", editors: "editor", accessed: "accessed", event: "event-title", eventplace: "event-place" };
     var k = map[f] || f;
     var v = item[k];
     return !!(v && (!Array.isArray(v) || v.length));
@@ -494,9 +541,16 @@
     });
     var templates = {};
     Object.keys(byType).forEach(function (t) { templates[t] = buildTemplate(byType[t]); });
+    analyses.forEach(function (an) {
+      var f = an.info && an.info.editors && an.info.editors.form;
+      if (!f) return;
+      Object.keys(templates).forEach(function (t) {
+        (templates[t] || []).forEach(function (el) { if (el.f === "editors") el.names = Object.assign({}, el.names || {}, { form: f }); });
+      });
+    });
 
     // opciones
-    var ov = { jf: {}, tc: {}, pf: {}, pd: {}, doi: {}, df: {}, end: {}, pmid: {}, eal: {} };
+    var ov = { jf: {}, tc: {}, pf: {}, pd: {}, doi: {}, df: {}, end: {}, pmid: {}, eal: {}, af: {} };
     analyses.forEach(function (an) {
       if (an.info.journal) vote(ov.jf, an.info.journal.form);
       vote(ov.tc, an.titleCase);
@@ -505,6 +559,7 @@
       if (an.info.doi) vote(ov.doi, an.info.doi.form);
       if (an.info.pmid) vote(ov.pmid, an.info.pmid.form);
       if (an.info.year) vote(ov.df, an.info.year.dateFormat);
+      if (an.info.accessed) vote(ov.af, an.info.accessed.form);
       if (an.endsWithLink) vote(ov.eal, an.end ? "yes" : "no");
       else vote(ov.end, an.end);
     });
@@ -525,6 +580,7 @@
       end: winner(ov.end, "."),
       endAfterLink: winner(ov.eal, "yes") === "yes"
     };
+    if (Object.keys(ov.af).length) options.accessedForm = winner(ov.af, "ymd-abbr");
     if (!Object.keys(ov.end).length && Object.keys(ov.eal).length) options.end = winner(ov.eal, "yes") === "yes" ? "." : ".";
 
     // iniciales de nombres compuestos: «J.-F.» o «J.F.»
@@ -719,7 +775,112 @@
     }, Promise.resolve()).then(function () { return results; });
   }
 
+  // ---------------------------------------------------------------------------
+  // Leer los datos de un ejemplo sin buscarlo (páginas web, guías, libros sin DOI):
+  // una propuesta que la persona revisa en el asistente.
+  // ---------------------------------------------------------------------------
+  var MES = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
+  function monthOf(w) { return MES[norm(w).slice(0, 3)] || null; }
+
+  /** «2024 Mar 3», «March 3, 2024», «3 March 2024», «3 de marzo de 2024», «03/03/2024», «2024-03-03» → [a, m, d]. */
+  function parseDateText(s) {
+    s = String(s || "").trim();
+    var m;
+    if ((m = /^((?:19|20)\d{2})-(\d{1,2})(?:-(\d{1,2}))?/.exec(s))) return [+m[1], +m[2]].concat(m[3] ? [+m[3]] : []);
+    if ((m = /^(\d{1,2})[\/.](\d{1,2})[\/.]((?:19|20)\d{2})/.exec(s))) return [+m[3], +m[2], +m[1]];
+    if ((m = /^((?:19|20)\d{2})\s+([A-Za-zÀ-ÿ]+)\.?(?:\s+(\d{1,2}))?/.exec(s)) && monthOf(m[2])) return [+m[1], monthOf(m[2])].concat(m[3] ? [+m[3]] : []);
+    if ((m = /^([A-Za-zÀ-ÿ]+)\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})/.exec(s)) && monthOf(m[1])) return [+m[3], monthOf(m[1]), +m[2]];
+    if ((m = /^(\d{1,2})(?:\s+de)?\s+([A-Za-zÀ-ÿ]+)\.?(?:\s+de)?\s+((?:19|20)\d{2})/.exec(s)) && monthOf(m[2])) return [+m[3], monthOf(m[2]), +m[1]];
+    if ((m = /^([A-Za-zÀ-ÿ]+)\.?\s+((?:19|20)\d{2})/.exec(s)) && monthOf(m[1])) return [+m[2], monthOf(m[1])];
+    if ((m = /^((?:19|20)\d{2})$/.exec(s))) return [+m[1]];
+    return null;
+  }
+
+  function initialsToGiven(ini) {
+    return ini.replace(/\./g, "").replace(/\s+/g, "").split(/(?=[A-ZÀ-Ý])|-/).filter(Boolean).map(function (c) { return c.charAt(0) + "."; }).join(" ");
+  }
+
+  /** Autores o editores escritos como texto → [{family, given}] o [{literal}] (institución). */
+  function parseNamesText(t) {
+    t = String(t || "").replace(/\s*,?\s*(et al\.?|y cols?\.?|y otros|and others)\s*$/i, "").trim();
+    if (!/(^|[\s.])[A-ZÀ-Ý]\.$/.test(t)) t = t.replace(/\.$/, "").trim();   // el punto final, salvo si es de una inicial
+    if (!t) return [];
+    var out = [], m, re;
+    // «Apellido, A. B.» (APA, Harvard)
+    re = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’\-]+(?:\s[A-ZÀ-Ýa-zà-ÿ'’\-]+){0,3}),\s((?:[A-ZÀ-Ý]\.\s?-?){1,4})/g;
+    var apa = [];
+    while ((m = re.exec(t))) apa.push({ family: m[1].trim(), given: initialsToGiven(m[2]) });
+    if (apa.length && apa.length >= (t.match(/[A-ZÀ-Ý]\.\s?(?:,|&|and|y|$)/g) || []).length - 1) return apa;
+    // «Apellido AB» (Vancouver)
+    re = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’\-]+(?:\s[A-ZÀ-Ýa-zà-ÿ'’\-]+){0,3})\s([A-Z]{1,4})(?=\s*(?:,|;|\.?$|\s(?:and|y|&)\s))/g;
+    while ((m = re.exec(t))) out.push({ family: m[1].trim(), given: initialsToGiven(m[2]) });
+    if (out.length) return out;
+    // «A. B. Apellido» (iniciales delante)
+    re = /((?:[A-ZÀ-Ý]\.\s?-?){1,4})\s?([A-ZÀ-Ý][A-Za-zÀ-ÿ'’\-]+(?:\s[A-ZÀ-Ý][A-Za-zÀ-ÿ'’\-]+)?)/g;
+    while ((m = re.exec(t))) out.push({ family: m[2].trim(), given: initialsToGiven(m[1]) });
+    if (out.length) return out;
+    return [{ literal: t }];
+  }
+
+  /**
+   * Propuesta de datos de un ejemplo de referencia según su tipo. Devuelve un item CSL con lo que se
+   * haya podido leer (autores, título, año, contenedor, editores, edición, ciudad, editorial, páginas,
+   * URL, fecha de consulta, DOI, congreso).
+   */
+  function guessItem(raw, type) {
+    var text = stripLabel(raw).text.replace(/\s+/g, " ").trim();
+    var it = { type: type || "article-journal" }, t2 = text, m;
+    if ((m = /(https?:\/\/[^\s<>"]+?)(?=[.,;)\]]?(?:\s|$))/i.exec(text))) { it.URL = m[1]; t2 = t2.replace(m[1], " "); }
+    var am = /\[(?:cited|citado|consultado(?:\s+el)?|accessed)\s*([^\]]+)\]|\(?(?:accessed|consultado(?:\s+el)?|fecha de consulta|cited|retrieved)\s*:?\s*((?:[A-Za-zÀ-ÿ]+\.?\s+\d{1,2},?\s+(?:19|20)\d{2})|(?:\d{1,2}(?:\s+de)?\s+[A-Za-zÀ-ÿ]+\.?(?:\s+de)?\s+(?:19|20)\d{2})|(?:(?:19|20)\d{2}\s+[A-Za-zÀ-ÿ]+\.?(?:\s+\d{1,2})?)|(?:\d{1,2}\/\d{1,2}\/(?:19|20)\d{2})|(?:(?:19|20)\d{2}-\d{2}-\d{2}))\)?/i.exec(t2);
+    if (am) { var dp = parseDateText(am[1] || am[2]); if (dp) it.accessed = { "date-parts": [dp] }; t2 = t2.replace(am[0], " "); }
+    if ((m = /\b(10\.\d{4,9}\/[^\s"<>]+?)(?=[.,;]?(?:\s|$))/.exec(text)) && !it.URL) it.DOI = m[1];
+    var y = /\b((?:19|20)\d{2})[a-z]?\b/.exec(t2);
+    if (y) it.issued = { "date-parts": [[+y[1]]] };
+    // autores y título
+    var authorsText = "", rest = "";
+    var apa = /^(.*?)\s*\(((?:19|20)\d{2})[a-z]?[^)]*\)\.?\s+(.*)$/.exec(t2);
+    if (apa) { authorsText = apa[1]; rest = apa[3]; }
+    else {
+      var cut = t2.search(/\.\s+[A-ZÀ-Ý0-9'"“«‘]/);
+      if (cut > 0) { authorsText = t2.slice(0, cut); rest = t2.slice(cut + 1).trim(); }
+    }
+    if (authorsText) it.author = parseNamesText(authorsText);
+    if (rest) {
+      var tm = /^['"“«‘]?(.+?)['"”»’]?(?:\s*\[(?:Internet|en línea|online)\])?(?:\.|,|\s\(|\sIn:?\s|\sEn:?\s|$)/.exec(rest);
+      if (tm) it.title = tm[1].replace(/\s*\[(?:Internet|en línea|online)\]\s*$/i, "").trim();
+    }
+    // edición, páginas
+    if ((m = /\b(\d+)(?:st|nd|rd|th|\.?ª|a|e)?\s*(?:ed\.?|edn\.?|edición|edition)(?=[\s.,;)]|$)/i.exec(t2))) it.edition = m[1];
+    if ((m = /\bpp?\.\s*(\d+(?:\s*[-–]\s*\d+)?)/.exec(t2)) || (type === "chapter" && (m = /[:,]\s*(\d+\s*[-–]\s*\d+)\.?\s*$/.exec(t2)))) it.page = m[1].replace(/\s/g, "");
+    // capítulo: «In: Ryan SJ, Sadda SR, editors. Retina.»  /  «In S. J. Ryan (Ed.), Retina»
+    if (type === "chapter") {
+      var ch = /\b(?:In|En):?\s+(.+?),?\s*\(?(?:editors?|eds?\.?|editores|coords?\.?|dirs?\.?)\)?[.,]?\s+(.+?)(?:\.\s|\s\(|,\s|$)/i.exec(t2);
+      if (ch) { it.editor = parseNamesText(ch[1]); it["container-title"] = ch[2].replace(/\.$/, "").trim(); }
+    }
+    // ciudad y editorial: «London: Elsevier; 2020» / «Elsevier. 2020»
+    if ((m = /(?:^|[.,]\s)([A-ZÀ-Ý][A-Za-zÀ-ÿ\s,]{1,40}?):\s*([^;.:]{2,80}?)[;,.]\s*(?:\(?\s*(?:19|20)\d{2})/.exec(t2)) &&
+        !/presented|presentado|available|disponible|accessed|consultado|cited|citado|in$|en$/i.test(m[1])) { it["publisher-place"] = m[1].trim(); it.publisher = m[2].trim(); }
+    else if (/^(book|report)$/.test(type) && (m = /\.\s([^.;:]{2,80}?)[;,.]\s*(?:19|20)\d{2}/.exec(t2.slice((it.title ? t2.indexOf(it.title) + it.title.length : 0))))) it.publisher = m[1].trim();
+    // editorial al final (APA: «… (pp. 1212–1240). Elsevier.»)
+    if (!it.publisher && /^(book|chapter|report)$/.test(type) && (m = /[.)]\s+([A-ZÀ-Ý][^.()]{1,60}?)\.?\s*$/.exec(t2.trim())) && !/\d{4}/.test(m[1]) && m[1] !== it.title) it.publisher = m[1].trim();
+    // sitio web: «Título [Internet]. EMA; 2024» / «Título. EMA. 2024»
+    if (type === "webpage") {
+      var after = it.title ? t2.slice(t2.indexOf(it.title) + it.title.length) : "";
+      if ((m = /^\s*(?:\[(?:Internet|en línea|online)\])?[.,]\s*([^.;\[]{2,80}?)[;.,]\s/.exec(after)) && !/^(?:19|20)\d{2}$/.test(m[1].trim())) it["container-title"] = m[1].trim();
+    }
+    // congreso: «Presented at: 31st EADV Congress; …» / «En: XXV Congreso …»
+    if (type === "paper-conference" && (m = /(?:presented at|presentado en|poster presented at|abstract presented at|en|in):?\s+([^;.]*(?:congress|congreso|meeting|reunión|symposium|simposio|conference|conferencia)[^;.]*)/i.exec(t2))) {
+      it["event-title"] = m[1].trim();
+      // «…; 2022 Sep 7-10; Milan, Italy.»: el lugar después de la fecha
+      var ep = /^[^;]*;\s*[^;]*\d{4}[^;]*;\s*([^;.]+)/.exec(t2.slice(m.index + m[0].length - m[1].length));
+      if (ep) it["event-place"] = ep[1].trim();
+      delete it.publisher; delete it["publisher-place"];
+    }
+    return it;
+  }
+
   var api = {
+    parseDateText: parseDateText, parseNamesText: parseNamesText, guessItem: guessItem,
     normMap: normMap, norm: norm, findLoose: findLoose, findTitle: findTitle,
     stripLabel: stripLabel, splitExamples: splitExamples, parseAuthors: parseAuthors,
     analyzeExample: analyzeExample, inferStyle: inferStyle, describe: describe,

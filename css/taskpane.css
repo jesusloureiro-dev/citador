@@ -308,3 +308,14 @@ body.demo .pane { width: 360px; flex: none; height: 100vh; overflow: auto; borde
 .cvrep { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
 .cvbar { position: sticky; bottom: 0; display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px; background: var(--paper); border-top: 1px solid var(--rule); }
 @media (prefers-color-scheme: dark) { .badge.review { color: var(--hl); border-color: var(--hl); } .cvfrag mark { color: #1b2528; } }
+
+/* Asistente de estilos: ejemplos por tipo y datos a revisar */
+.wtype { border: 1px solid var(--rule); border-radius: var(--r); padding: 6px 10px; margin: 0 0 8px; }
+.wtype summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.wtype .count:not(:empty) { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--hl-soft); color: var(--text); font-size: 11px; text-align: center; font-weight: 600; }
+.wtype .pastebox { margin-top: 6px; min-height: 64px; }
+.wfields { border: 1px solid var(--rule); border-radius: var(--r); padding: 8px 10px 10px; margin: 0 0 10px; }
+.wfields legend { font-weight: 600; padding: 0 4px; }
+.wfields .wex { font-family: var(--serif); font-size: 13px; background: var(--hl-soft); padding: 6px 8px; border-radius: 4px; margin: 0 0 8px; }
+.wfields label.stack.small { font-size: 12px; margin-bottom: 5px; }
+.wfields label.stack.small .field { padding: 4px 7px; }

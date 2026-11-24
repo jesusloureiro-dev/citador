@@ -33,48 +33,88 @@
   }
 
   /**
-   * Coloca . , ; : antes o después de cada cita según la configuración.
-   * Tres viajes a Word en total: leer el texto vecino, buscar lo que hay que borrar, aplicar.
+   * Coloca . , ; : antes o después de cada cita según la configuración (o, al revertir una conversión,
+   * según una función (i, antes, después) → {before, after}).
+   *
+   * Trabaja sobre el texto del párrafo, como la conversión de citas: localiza cada cita en el texto de su
+   * párrafo (buscando su texto y comparando cada aparición con el control con compareLocationWith),
+   * calcula qué hay que quitar y poner a su lado, y borra exactamente esas apariciones. Lo que se añade se
+   * inserta delante o detrás del control entero. Si algo no cuadra, esa cita no se toca.
+   * Devuelve {moved, failed, error}.
    */
   function fixPunctuation(ctx, ccs, intext) {
     var E = root.CitadorEngine;
-    // intext puede ser una función (i, antes, después) → {before, after} (al revertir una conversión)
     var fn = typeof intext === "function" ? intext : null;
-    if (!fn && (!intext || !intext.punct || intext.punct === "keep")) return Promise.resolve();
-    if (!ccs.length) return Promise.resolve();
-    var probes = ccs.map(function (cc) {
-      var para = cc.parentParagraph;
-      var before = para.getRange("Start").expandTo(cc.getRange("Before"));
-      var after = cc.getRange("After").expandTo(para.getRange("End"));
-      before.load("text"); after.load("text");
-      return { cc: cc, before: before, after: after };
+    var none = { moved: 0, failed: 0 };
+    if (!fn && (!intext || !intext.punct || intext.punct === "keep")) return Promise.resolve(none);
+    if (!ccs.length) return Promise.resolve(none);
+    var items = ccs.map(function (cc, i) {
+      var para = cc.parentParagraph, whole = cc.getRange("Whole");
+      para.load("text"); whole.load("text");
+      return { i: i, cc: cc, para: para, whole: whole };
     });
+    var failed = 0, moved = 0;
+    function occurrences(text, str) {
+      var out = [], k = text.indexOf(str);
+      while (str && k >= 0) { out.push(k); k = text.indexOf(str, k + str.length); }
+      return out;
+    }
     return ctx.sync().then(function () {
-      var todo = [];
-      probes.forEach(function (p, i) {
-        var bt = p.before.text || "", at = p.after.text || "";
-        var r = fn ? fn(i, bt, at) : E.punctuate(bt, at, intext);
-        if (!r) return;
-        var t = E.tailDiff(bt, r.before), h = E.headDiff(at, r.after);
-        if (t.del) { p.tailHits = p.before.search(t.del, { matchCase: true }); p.tailHits.load("items"); }
-        if (h.del) { p.headHits = p.after.search(h.del, { matchCase: true }); p.headHits.load("items"); }
-        p.tail = t; p.head = h;
-        todo.push(p);
+      // dónde está cada cita dentro del texto de su párrafo
+      items.forEach(function (it) {
+        var t = it.whole.text || "";
+        if (!t || t.length > 250) { it.skip = true; return; }
+        it.hits = it.para.search(t, { matchCase: true });
+        it.hits.load("items");
       });
-      if (!todo.length) return null;
-      return ctx.sync().then(function () {
-        todo.forEach(function (p) {
-          // sin coincidencia exacta en el sitio esperado no se toca nada
-          if (p.tail.del && !(p.tailHits && p.tailHits.items.length)) return;
-          if (p.head.del && !(p.headHits && p.headHits.items.length)) return;
-          if (p.tail.del) p.tailHits.items[p.tailHits.items.length - 1].delete();
-          if (p.head.del) p.headHits.items[0].delete();
-          if (p.tail.ins) { var r1 = p.cc.getRange("Before").insertText(p.tail.ins, "Before"); r1.font.superscript = false; }
-          if (p.head.ins) { var r2 = p.cc.getRange("After").insertText(p.head.ins, "After"); r2.font.superscript = false; }
-        });
-        return ctx.sync();
+      return ctx.sync();
+    }).then(function () {
+      items.forEach(function (it) {
+        if (it.skip) return;
+        it.rels = it.hits.items.map(function (h) { return h.compareLocationWith(it.whole); });
       });
-    });
+      return ctx.sync();
+    }).then(function () {
+      items.forEach(function (it) {
+        if (it.skip) return;
+        var k = -1;
+        it.rels.forEach(function (r, j) { if (k < 0 && (r.value === "Equal" || r.value === "Inside" || r.value === "Contains")) k = j; });
+        var occ = occurrences(it.para.text || "", it.whole.text);
+        if (k < 0 || occ.length !== it.hits.items.length) { it.skip = true; failed++; return; }
+        var pt = it.para.text, off = occ[k], end = off + it.whole.text.length;
+        var bt = pt.slice(0, off), at = pt.slice(end);
+        var r = fn ? fn(it.i, bt, at) : E.punctuate(bt, at, intext);
+        if (!r) { it.skip = true; return; }
+        it.tail = E.tailDiff(bt, r.before); it.head = E.headDiff(at, r.after);
+        // la aparición exacta de lo que hay que borrar: la que acaba justo antes de la cita / empieza justo después
+        if (it.tail.del) {
+          var oc = occurrences(pt, it.tail.del), ti = oc.indexOf(off - it.tail.del.length);
+          if (ti < 0) { it.skip = true; failed++; return; }
+          it.tailIdx = ti; it.tailCount = oc.length;
+          it.tailHits = it.para.search(it.tail.del, { matchCase: true }); it.tailHits.load("items");
+        }
+        if (it.head.del) {
+          var oh = occurrences(pt, it.head.del), hi = oh.indexOf(end);
+          if (hi < 0) { it.skip = true; failed++; return; }
+          it.headIdx = hi; it.headCount = oh.length;
+          it.headHits = it.para.search(it.head.del, { matchCase: true }); it.headHits.load("items");
+        }
+      });
+      return ctx.sync();
+    }).then(function () {
+      items.forEach(function (it) {
+        if (it.skip || !it.tail) return;
+        if (it.tail.del && it.tailHits.items.length !== it.tailCount) { failed++; return; }
+        if (it.head.del && it.headHits.items.length !== it.headCount) { failed++; return; }
+        if (it.tail.del) it.tailHits.items[it.tailIdx].delete();
+        if (it.head.del) it.headHits.items[it.headIdx].delete();
+        if (it.tail.ins) { var r1 = it.whole.insertText(it.tail.ins, "Before"); r1.font.superscript = false; }
+        if (it.head.ins) { var r2 = it.whole.insertText(it.head.ins, "After"); r2.font.superscript = false; }
+        moved++;
+      });
+      return ctx.sync();
+    }).then(function () { return { moved: moved, failed: failed }; },
+      function (e) { return { moved: moved, failed: failed || ccs.length, error: (e && (e.message || e.code)) || String(e) }; });
   }
 
   function footnotesSupported() {
@@ -173,10 +213,10 @@
               b.insertOoxml(out.bibOoxml, "Replace");
             });
             return ctx.sync().then(function () {
-              return fixPunctuation(ctx, cits.map(function (c) { return c.cc; }), out.intext)
-                .catch(function (e) { console.warn("Citador: no se pudo ajustar la puntuación", e); });
-            }).then(function () {
-              return { citations: cits.length, bibliographies: bibs.length };
+              return fixPunctuation(ctx, cits.map(function (c) { return c.cc; }), out.intext);
+            }).then(function (pr) {
+              if (pr && (pr.failed || pr.error)) console.warn("Citador: puntuación", pr);
+              return { citations: cits.length, bibliographies: bibs.length, punct: pr };
             });
           });
         });
