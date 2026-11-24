@@ -31,6 +31,14 @@
 
   var selCb = null;
 
+  function runHtml(r) {
+    var t = String(r.t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    if (r.i) t = "<i>" + t + "</i>";
+    if (r.b) t = "<b>" + t + "</b>";
+    if (r.sup) t = "<sup>" + t + "</sup>";
+    return t;
+  }
+
   /** Párrafos del documento de prueba, en orden (como body.paragraphs). */
   function blocks() {
     return Array.prototype.slice.call(docEl.children).filter(function (el) {
@@ -38,16 +46,16 @@
     });
   }
 
-  /** Rango DOM entre dos posiciones de texto de un elemento. */
+  /** Rango DOM entre dos posiciones de texto de un elemento (empieza en el nodo donde empieza el texto). */
   function rangeAt(el, from, to) {
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), pos = 0, n, r = document.createRange(), started = false;
-    while ((n = walker.nextNode())) {
-      var len = n.nodeValue.length;
-      if (!started && from <= pos + len) { r.setStart(n, from - pos); started = true; }
-      if (started && to <= pos + len) { r.setEnd(n, to - pos); return r; }
-      pos += len;
-    }
-    return null;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), pos = 0, n, nodes = [];
+    while ((n = walker.nextNode())) { nodes.push({ n: n, s: pos, e: pos + n.nodeValue.length }); pos += n.nodeValue.length; }
+    var a = nodes.filter(function (x) { return from >= x.s && from < x.e; })[0];
+    var b = nodes.filter(function (x) { return to > x.s && to <= x.e; })[0];
+    if (!a || !b) return null;
+    var r = document.createRange();
+    r.setStart(a.n, from - a.s); r.setEnd(b.n, to - b.s);
+    return r;
   }
 
   function ccs() { return Array.prototype.slice.call(docEl.querySelectorAll("[data-tag]")); }
@@ -177,23 +185,28 @@
     readForConversion: function () {
       var paras = blocks().map(function (el) {
         var runs = [];
-        (function walk(n, sup) {
+        (function walk(n, sup, cc) {
           Array.prototype.forEach.call(n.childNodes, function (c) {
-            if (c.nodeType === 3) runs.push({ t: c.nodeValue.replace(/ /g, " "), i: false, b: false, sup: !!sup });
-            else if (c.nodeType === 1) walk(c, sup || c.tagName === "SUP");
+            if (c.nodeType === 3) { var r = { t: c.nodeValue, i: false, b: false, sup: !!sup }; if (cc) r.cc = true; runs.push(r); }
+            else if (c.nodeType === 1) walk(c, sup || c.tagName === "SUP", cc || (c.classList && c.classList.contains("cc")));
           });
-        })(el, false);
-        return { text: runs.map(function (r) { return r.t; }).join(""), runs: runs, style: el.tagName === "P" ? "" : el.tagName };
+        })(el, false, false);
+        return { text: runs.map(function (r) { return r.t; }).join(""), runs: runs, style: el.tagName === "P" ? "" : el.tagName,
+          inTable: el.hasAttribute("data-intable"), numbered: el.hasAttribute("data-numbered") };
       });
-      return Promise.resolve({ paragraphs: paras, fields: [], wordTexts: paras.map(function (p) { return p.text; }) });
+      return Promise.resolve({ paragraphs: paras, notes: [], fields: [], wordTexts: paras.map(function (p) { return p.text; }) });
     },
     applyConversion: function (ops, bib) {
       var els = blocks(), n = 0;
       // de atrás hacia delante para que las posiciones no se muevan
       ops.slice().sort(function (a, b) { return b.p - a.p || b.from - a.from; }).forEach(function (op) {
+        if (op.area === "fn") { op.notFound = "nota al pie"; return; }
         var el = els[op.p];
         var r = el && rangeAt(el, op.from, op.to);
         if (!r || r.toString() !== op.text) { op.notFound = true; return; }
+        // superíndice entero: se envuelve el <sup> (no se deja un <sup> vacío)
+        var anc = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer;
+        if (anc && anc.tagName === "SUP" && anc.textContent === op.text) r.selectNode(anc);
         var span = document.createElement("span");
         span.className = "cc"; span.contentEditable = "false";
         span.dataset.tag = W.citationTag(op.cid, op.keys);
@@ -211,18 +224,49 @@
       }
       return Promise.resolve({ converted: n, notFound: ops.filter(function (o) { return o.notFound; }).length, bibliography: done });
     },
+    selectConversionTarget: function (op) {
+      var el = blocks()[op.p];
+      var r = el && rangeAt(el, op.from, op.to);
+      if (!r || r.toString() !== op.text) return Promise.resolve(false);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      el.scrollIntoView({ block: "center" });
+      return Promise.resolve(true);
+    },
+    revertConversion: function (cites, bibParagraphs) {
+      var n = 0, done = false;
+      Array.prototype.slice.call(docEl.querySelectorAll(".cc")).forEach(function (span) {
+        var tag = span.dataset.tag || "";
+        if (tag.indexOf(W.TAG_C) === 0) {
+          var o = cites[tag.slice(W.TAG_C.length).split(":")[0]];
+          if (!o) return;
+          if (o.pre != null || o.post != null) {
+            var b = textNode(span, "before"), a = textNode(span, "after");
+            var rc = window.CitadorEngine.restoreContext(b.nodeValue.replace(/\u00a0/g, " "), a.nodeValue.replace(/\u00a0/g, " "), { pre: o.pre || "", post: o.post || "" });
+            if (rc) { b.nodeValue = rc.before; a.nodeValue = rc.after; }
+          }
+          var node = document.createTextNode(o.text);
+          if (o.sup) { var sup = document.createElement("sup"); sup.appendChild(node); node = sup; }
+          span.parentNode.replaceChild(node, span);
+          n++;
+        } else if (tag === W.TAG_BIB && bibParagraphs) {
+          bibParagraphs.forEach(function (bp) {
+            var pEl = document.createElement("p");
+            pEl.innerHTML = (bp.runs && bp.runs.length ? bp.runs : [{ t: bp.text || "" }]).map(runHtml).join("") || "<br>";
+            span.parentNode.insertBefore(pEl, span);
+          });
+          span.remove();
+          done = true;
+        }
+      });
+      return Promise.resolve({ reverted: n, bibliography: done });
+    },
     onSelectionChange: function (cb) { selCb = cb; },
-    /** Cargar un manuscrito de prueba: [{text, runs, style}] */
+    /** Cargar un manuscrito de prueba: [{text, runs, style, inTable}] */
     _loadParagraphs: function (paras) {
       docEl.innerHTML = paras.map(function (p) {
         var tag = /heading|ttulo|^H\d/i.test(p.style || "") ? "h2" : "p";
-        var inner = (p.runs && p.runs.length ? p.runs : [{ t: p.text }]).map(function (r) {
-          var t = String(r.t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-          if (r.i) t = "<i>" + t + "</i>";
-          if (r.sup) t = "<sup>" + t + "</sup>";
-          return t;
-        }).join("");
-        return "<" + tag + ">" + (inner || "<br>") + "</" + tag + ">";
+        var inner = (p.runs && p.runs.length ? p.runs : [{ t: p.text }]).map(runHtml).join("");
+        return "<" + tag + (p.inTable ? " data-intable" : "") + (p.numbered ? " data-numbered" : "") + ">" + (inner || "<br>") + "</" + tag + ">";
       }).join("");
     },
     // para las pruebas automáticas

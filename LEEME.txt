@@ -44,12 +44,19 @@ Novedades de la versión 2:
 Aplicación web (sin Word): https://TU-USUARIO.github.io/citador/app.html
 Para tener la misma biblioteca en todos tus equipos, sigue GUIA-SINCRONIZACION.txt.
 
-Convertir un manuscrito hecho con EndNote, Mendeley o Zotero:
-1. Pasa la lista de referencias del manuscrito por el buscador de referencias y exporta
-   la biblioteca (.citador).
-2. Si el documento aún tiene los campos de EndNote, conviértelo antes en texto
+Convertir citas escritas a mano (o de EndNote, Mendeley, Zotero ya convertidas en texto):
+1. Pasa la lista de referencias del manuscrito por el buscador de referencias, valida y exporta
+   la biblioteca (.citador). Impórtala en el Citador (Biblioteca > Desde archivo): guarda el número
+   que tenía cada referencia en el manuscrito.
+2. Si el documento aún tiene campos de EndNote, conviértelo antes en texto
    (EndNote > Convert Citations and Bibliography > Convert to Plain Text). En Mendeley o
    Zotero: Unlink citations / Desvincular citas.
-3. En el Citador: Biblioteca > Convertir citas del documento… y elige ese archivo .citador.
-   Verás un resumen (citas emparejadas, estilo detectado y diferencias) antes de cambiar nada.
-Reconoce citas autor-año entre paréntesis, [1], (1) y superíndices. Guarda antes una copia.
+3. Guarda una copia del documento.
+4. En el Citador: Biblioteca > Convertir citas escritas a mano… La biblioteca del buscador sale elegida.
+   Pulsa «Leer el documento» y revisa: cada cita aparece como Segura o Revisar, con su frase,
+   sus números (se pueden corregir) y sus referencias. Clic en la frase para verla en Word.
+5. «Convertir las seguras» o «Convertir seleccionadas». Al final verás el informe (con los cambios
+   de numeración) y el botón «Revertir la conversión», que también está después en el mismo sitio.
+Reconoce [1], (1), superíndices, ¹²³, rangos y listas, en el texto, tablas y notas al pie
+(las notas al pie, solo en las versiones de Word que dejan editarlas desde un complemento, como
+Microsoft 365 actualizado; si no, el Citador avisa y las deja como texto). También autor-año.

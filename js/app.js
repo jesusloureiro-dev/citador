@@ -526,8 +526,24 @@
         return readFile(f).then(function (text) {
           var lib = parseCitadorLibrary(text);
           if (lib) {
-            var r0 = S.addItems(lib.items, doc.items);
-            var col = S.createCollection(lib.name || f.name.replace(/\.[^.]+$/, ""), r0.keys);
+            var r0, extra = null;
+            var refs = lib.items.filter(function (it) { return it && it.srb && it.srb.source && it.srb.source.manuscriptRef; });
+            if (refs.length) {
+              // biblioteca del buscador: se guarda el número que tenía cada referencia en el manuscrito
+              r0 = { keys: [], added: 0, existing: 0 };
+              var nums = {};
+              lib.items.forEach(function (it) {
+                var r1 = S.addItems([it], doc.items);
+                r0.added += r1.added; r0.existing += r1.existing;
+                var k = r1.keys[0];
+                if (!k) return;
+                if (r0.keys.indexOf(k) < 0) r0.keys.push(k);
+                var n = it.srb && it.srb.source && parseInt(it.srb.source.manuscriptRef, 10);
+                if (n) nums[k] = n;
+              });
+              extra = { manuscript: { tool: "buscador", refs: nums, imported: new Date().toISOString() } };
+            } else r0 = S.addItems(lib.items, doc.items);
+            var col = S.createCollection(lib.name || f.name.replace(/\.[^.]+$/, ""), r0.keys, extra);
             named.push(col.name);
             total.added += r0.added; total.existing += r0.existing;
             placeImported(r0.keys, scope);
@@ -1012,28 +1028,62 @@
   window.CitadorDialogs = { show: showDlg, confirm: confirmDlg, ask: askText, status: status, errMsg: errMsg };
 
   // ---------------------------------------------------------------------------
-  // Convertir citas de otro gestor (EndNote, Mendeley, Zotero o escritas a mano)
+  // Convertir citas escritas a mano (o de EndNote, Mendeley, Zotero ya convertidas en texto)
   // ---------------------------------------------------------------------------
   var CV = window.CitadorConvert, D = window.CitadorDetect;
-  var conv = null;   // {name, entries:[{key,item}], fromFile, plan, parsed, preview}
+  var conv = null;   // {name, entries, fromFile, colId, parsed, plan, filter, format, replaceBib}
 
   function convDeps() {
-    return { parseIntextCore: D.parseIntextCore, inferStyle: D.inferStyle, E: E, B: B, styleName: conv && conv.name ? "Estilo de " + conv.name.slice(0, 40) : "Estilo del manuscrito" };
+    return { parseIntextCore: D.parseIntextCore, inferStyle: D.inferStyle, E: E, B: B,
+      styleName: conv && conv.name ? "Estilo de " + conv.name.slice(0, 40) : "Estilo del manuscrito" };
+  }
+
+  /** Bibliotecas que vienen del buscador, la más reciente primero; después, el resto. */
+  function convLibraries() {
+    var cols = S.collections();
+    var fromB = cols.filter(function (c) { return c.manuscript; }).sort(function (a, b) { return String(b.manuscript.imported).localeCompare(String(a.manuscript.imported)); });
+    return fromB.concat(cols.filter(function (c) { return !c.manuscript; }));
   }
 
   function openConvert() {
-    var cols = S.collections();
-    var opts = cols.slice().reverse().map(function (c) {
-      return "<option value='" + esc(c.id) + "'>" + esc(c.name) + " (" + c.keys.length + ")</option>";
-    }).join("");
-    showDlg("Convertir citas de otro gestor",
-      "<p>Cambia las citas de EndNote, Mendeley o Zotero (ya convertidas en texto) o escritas a mano por citas del Citador, y la lista de referencias por la del Citador.</p>" +
-      "<p class='hint'>Necesitas la biblioteca del manuscrito: el archivo <b>.citador</b> que exporta el buscador de referencias, con las referencias de esta lista.</p>" +
-      "<div class='stack'><label class='secondary filebtn'>Elegir archivo .citador…<input type='file' id='cvFile' accept='.citador,.json'></label></div>" +
-      (cols.length ? "<label class='stack'>o una biblioteca que ya tienes<select id='cvCol' class='field'><option value=''>—</option>" + opts + "</select></label>" : "") +
-      "<p class='hint'>Consejo: guarda antes una copia del manuscrito.</p><div id='cvMsg'></div>",
-      [{ label: "Cancelar", value: false }, { label: "Analizar el documento", cls: "primary", fn: function () { startConvert(); return false; } }]);
-    $("cvFile").onchange = function () { if (this.files[0]) startConvert(); };
+    conv = { step: "choose" };
+    setView("convert");
+  }
+
+  function renderConvert() {
+    var box = $("cvBody");
+    if (!box) return;
+    $("cvBar").hidden = conv.step !== "review";
+    if (conv.step === "choose") return renderConvertChoose(box);
+    if (conv.step === "review") return renderConvertReview(box);
+    if (conv.step === "report") return renderConvertReport(box);
+  }
+
+  function renderConvertChoose(box) {
+    var libs = convLibraries();
+    $("cvSub").textContent = "Cambia las citas escritas a mano por citas del Citador.";
+    box.innerHTML =
+      "<div class='block'>" +
+      "<p class='hint'>Las citas pueden estar en corchetes [1], entre paréntesis (1) o en superíndice ¹, con rangos y listas (3-5, 1,4,7); también autor-año. Si el manuscrito se hizo con EndNote, Mendeley o Zotero, primero hay que convertir sus citas en texto.</p>" +
+      "<label class='stack'>Biblioteca del manuscrito<select id='cvCol' class='field'>" +
+      libs.map(function (c, i) {
+        return "<option value='" + esc(c.id) + "'" + (i === 0 ? " selected" : "") + ">" + esc(c.name) + " (" + c.keys.length + ")" + (c.manuscript ? " · buscador" : "") + "</option>";
+      }).join("") + "<option value=''>—</option></select></label>" +
+      "<div class='row'><label class='secondary filebtn'>Otro archivo .citador…<input type='file' id='cvFile' accept='.citador,.json,.ris,.nbib,.bib'></label></div>" +
+      (libs.length && libs[0].manuscript ? "" : "<p class='hint'>Lo ideal es la biblioteca que exporta el buscador de referencias: guarda el número de cada referencia en el manuscrito. Con otra biblioteca, el Citador lee la lista numerada del final del documento y empareja cada entrada por DOI, PMID o título.</p>") +
+      "<p class='warn'>Guarda antes una copia del documento. Después podrás revertir la conversión desde aquí.</p>" +
+      "<div class='row end'><button class='primary' id='cvRead'>Leer el documento</button></div>" +
+      "<div id='cvMsg'></div></div>" +
+      (doc.conversion ? "<div class='block'><h2>Conversión anterior</h2><p class='hint'>" + esc(convDoneLine(doc.conversion)) + "</p><button class='secondary' id='cvRevert'>Revertir la conversión</button></div>" : "");
+    $("cvRead").onclick = startConvert;
+    $("cvFile").onchange = function () { if (this.files[0]) { $("cvCol").value = ""; startConvert(); } };
+    if ($("cvRevert")) $("cvRevert").onclick = revertConvert;
+  }
+
+  function convDoneLine(c) {
+    var d = c.date ? new Date(c.date) : null;
+    return plural(c.converted || 0, "cita convertida", "citas convertidas") + (d ? " el " + d.toLocaleDateString("es") : "") + (c.library ? " con «" + c.library + "»" : "") +
+      (c.bibliography && c.bibliography.replaced ? "; lista de referencias sustituida" : "");
   }
 
   function convMsg(html, kind) { var m = $("cvMsg"); if (m) m.innerHTML = "<p class='" + (kind || "hint") + "'>" + html + "</p>"; }
@@ -1052,17 +1102,24 @@
       });
     } else if (colId) {
       var col = S.collections().filter(function (c) { return c.id === colId; })[0];
-      getEntries = Promise.resolve({ name: col.name, fromFile: false, entries: col.keys.filter(function (k) { return S.getItem(k); }).map(function (k) {
-        return { key: k, item: cleanItem(S.getItem(k)) };
+      var refs = (col.manuscript && col.manuscript.refs) || {};
+      getEntries = Promise.resolve({ name: col.name, fromFile: false, colId: colId, entries: col.keys.filter(function (k) { return S.getItem(k); }).map(function (k) {
+        var it = cleanItem(S.getItem(k));
+        it.srb = it.srb || {};
+        // número del manuscrito guardado al importar la biblioteca del buscador
+        if (refs[k]) it.srb.source = Object.assign({}, it.srb.source || {}, { manuscriptRef: refs[k] });
+        else if (it.srb.source) { it.srb.source = Object.assign({}, it.srb.source); delete it.srb.source.manuscriptRef; }
+        return { key: k, item: it };
       }) });
-    } else { convMsg("Elige el archivo .citador o una biblioteca.", "warn"); return; }
+    } else { convMsg("Elige la biblioteca del manuscrito.", "warn"); return; }
     convMsg("Leyendo el documento…");
     getEntries.then(function (src) {
-      conv = src;
+      Object.assign(conv, src);
       return adapter.readForConversion().then(function (parsed) {
         conv.parsed = parsed;
-        if (parsed.fields && parsed.fields.length) {
-          var kinds = parsed.fields.map(function (x) { return /EN\./.test(x.kind) ? "EndNote" : /ZOTERO/.test(x.kind) ? "Zotero" : "Mendeley"; })
+        var live = (parsed.fields || []);
+        if (live.length) {
+          var kinds = live.map(function (x) { return /EN\./.test(x.kind) ? "EndNote" : /ZOTERO/.test(x.kind) ? "Zotero" : "Mendeley"; })
             .filter(function (x, i, a) { return a.indexOf(x) === i; });
           convMsg("El documento todavía tiene las citas de " + kinds.join(" y ") + " como campos activos. Conviértelas antes en texto normal: " +
             "en EndNote, pestaña EndNote › <i>Convert Citations and Bibliography</i> › <i>Convert to Plain Text</i> (crea una copia sin campos; abre esa copia y repite); " +
@@ -1070,111 +1127,361 @@
           return;
         }
         conv.plan = CV.plan(parsed, conv.entries, convDeps());
-        if (!conv.plan.kind || !conv.plan.ok) {
-          convMsg("No he encontrado en el texto citas que correspondan a esta biblioteca. ¿Es la biblioteca de este manuscrito?", "warn");
+        var p = conv.plan;
+        if (!p.mode || !p.citations.length) { convMsg("No he encontrado citas escritas a mano en el texto.", "warn"); return; }
+        if (p.mode === "number" && !p.source) {
+          convMsg("La biblioteca no trae el número de cada referencia en el manuscrito y no encuentro la lista numerada del final (con un encabezado «References», «Referencias» o «Bibliografía»).", "warn");
           return;
         }
-        conv.preview = CV.preview(conv.plan, convDeps());
-        showConvertSummary();
+        conv.filter = p.review ? "review" : "all";
+        conv.format = "manuscript";
+        conv.replaceBib = !!(p.bibliography && p.bibliography.complete);
+        conv.step = "review";
+        renderConvert();
       });
-    }).catch(function (e) { convMsg("No se pudo analizar: " + esc(errMsg(e)), "error"); });
+    }).catch(function (e) { convMsg("No se pudo leer: " + esc(errMsg(e)), "error"); });
   }
 
-  function showConvertSummary() {
-    var p = conv.plan, pv = conv.preview, bib = p.bibliography;
-    var kindName = { "author-year": "autor-año", brackets: "numéricas entre corchetes", parens: "numéricas entre paréntesis", sup: "numéricas en superíndice" }[p.kind];
-    var rep = p.styleReport || {};
-    var lines = [];
-    lines.push("<li><b>" + p.ok + " de " + p.citations.length + "</b> citas " + kindName + " emparejadas con su referencia</li>");
-    if (bib) lines.push("<li>Lista de referencias: <b>" + bib.entries.filter(function (x) { return x.key; }).length + " de " + bib.entries.length + "</b> encontradas en la biblioteca" +
-      (bib.complete ? "; se sustituye por la del Citador" : "; se deja la lista antigua y se pone la del Citador delante") + "</li>");
-    else lines.push("<li>No he encontrado la lista de referencias: el Citador pondrá la suya al final.</li>");
-    if (p.style && rep.analyzed) lines.push("<li>Estilo de la bibliografía detectado: reproduce <b>" + rep.exact + " de " + rep.analyzed + "</b> referencias exactamente</li>");
+  function itemByKey(k) {
+    var e = conv.plan.library.filter(function (x) { return x.key === k; })[0];
+    return e ? e.item : null;
+  }
+  function refShort(k) {
+    var it = itemByKey(k);
+    if (!it) return "?";
+    var a = (it.author || [])[0], y = it.issued && it.issued["date-parts"] && it.issued["date-parts"][0] && it.issued["date-parts"][0][0];
+    var who = a ? (a.family || a.literal || "") + ((it.author || []).length > 1 ? " et al." : "") : "";
+    var t = String(it.title || "").replace(/\s+/g, " ");
+    return (who ? who + (y ? " " + y : "") + " · " : "") + (t.length > 70 ? t.slice(0, 68) + "…" : t);
+  }
+  function numOf(k) {
+    var r = conv.plan.rows.filter(function (x) { return x.key === k; })[0];
+    return r ? r.n : "";
+  }
+
+  var KIND_LABEL = { brackets: "[1]", parens: "(1)", sup: "superíndice", "author-year": "autor-año" };
+
+  function renderConvertReview(box) {
+    var p = conv.plan, bib = p.bibliography;
+    $("cvSub").textContent = "Biblioteca: " + conv.name + (p.source === "lista" ? " · números leídos de la lista del manuscrito" : p.source === "buscador" ? " · números del buscador" : "");
     var warn = [];
-    p.problems.forEach(function (c) {
-      warn.push("Cita «" + esc(c.text) + "»: no encuentro " + esc(c.missing.join(", ")) + (c.keys.length ? " (se convierte con las demás)" : " (se deja como está)"));
+    if (p.missingNumbers.length) warn.push("<p class='warn'>Se citan números que no están en la tabla: <b>" + esc(p.missingNumbers.join(", ")) + "</b>.</p>");
+    if (p.uncited.length) warn.push("<p class='warn'>" + plural(p.uncited.length, "referencia no se cita", "referencias no se citan") + " en el texto: " +
+      p.uncited.map(function (k) { return esc((numOf(k) ? numOf(k) + ". " : "") + refShort(k)); }).join("; ") + ".</p>");
+    var retr = {};
+    p.citations.forEach(function (c) { (c.retracted || []).forEach(function (k) { retr[k] = true; }); });
+    if (Object.keys(retr).length) warn.push("<p class='warn danger'>Referencias retractadas: " + Object.keys(retr).map(function (k) { return esc(refShort(k)); }).join("; ") + ".</p>");
+    if (p.fields && p.notes && conv.parsed.notes && conv.parsed.notes.length && !conv.parsed.footnotesSupported && adapter.name === "word")
+      warn.push("<p class='hint'>Esta versión de Word no deja editar las notas al pie desde un complemento: las citas de las notas se quedarán como texto.</p>");
+
+    var rowsHtml = p.mode === "number" ? "<details class='cvtable'" + (p.rows.some(function (r) { return r.doubt && !r.confirmed; }) ? " open" : "") + "><summary>Tabla número → referencia (" + p.rows.length + ")</summary><ul class='cvrows'>" +
+      p.rows.map(function (r) {
+        var dbt = r.doubt && !r.confirmed;
+        return "<li class='" + (dbt ? "doubt" : "") + "'><b>" + r.n + "</b> " + (r.key ? esc(refShort(r.key)) : "<span class='muted'>sin referencia en la biblioteca</span>") +
+          " <span class='muted'>· " + esc(r.how || "") + "</span>" +
+          (dbt || (p.source === "lista" && !r.key) ? "<div class='row'><select class='field small' data-row='" + r.n + "'><option value=''>—</option>" +
+            p.library.map(function (e) { return "<option value='" + esc(e.key) + "'" + (e.key === r.key ? " selected" : "") + ">" + esc(refShort(e.key)) + "</option>"; }).join("") +
+            "</select><button class='secondary small' data-confirm='" + r.n + "'>Confirmar</button></div>" : "") + "</li>";
+      }).join("") + "</ul></details>" : "";
+
+    var rep = p.styleReport || {};
+    if (p.style && rep.analyzed) warn.push("<p class='hint'>Estilo de la lista detectado: reproduce <b>" + rep.exact + " de " + rep.analyzed + "</b> referencias exactamente" +
+      (rep.exact < rep.analyzed ? " (las diferencias suelen venir de los datos de PubMed, no del estilo)" : "") + ".</p>");
+    if (!conv.preview) { try { conv.preview = CV.preview(p, convDeps()); } catch (e) { conv.preview = { changes: [] }; } }
+    if (p.mode === "author-year" && conv.preview.changes.length) warn.push("<details class='cvtable'><summary>" + plural(conv.preview.changes.length, "cita cambiará de texto", "citas cambiarán de texto") + "</summary><ul class='cvrep'>" +
+      conv.preview.changes.map(function (c) { return "<li>«" + esc(c.original) + "» → «" + esc(c.citador) + "»</li>"; }).join("") +
+      "</ul><p class='hint'>Casi siempre porque el año o el autor de la biblioteca (PubMed) no coincide con el del manuscrito. Puedes corregir la referencia después.</p></details>");
+    var c0 = cfg();
+    var manu = p.intext ? describeIntext(p.intext) : "";
+    var opts = "<label class='stack'>Formato después de convertir<select id='cvFormat' class='field'>" +
+      "<option value='manuscript'" + (conv.format === "manuscript" ? " selected" : "") + ">Como en el manuscrito: " + esc(manu) + "</option>" +
+      "<option value='active'" + (conv.format === "active" ? " selected" : "") + ">Estilo activo: " + esc(currentStyleName()) + ", " + esc(describeIntext(c0.intext)) + "</option></select></label>" +
+      (bib ? "<label class='check'><input type='checkbox' id='cvBib'" + (conv.replaceBib ? " checked" : "") + "> Sustituir la lista escrita a mano (" + bib.entries.length + " referencias) por la bibliografía del Citador</label>" +
+        (bib.complete ? "" : "<p class='hint'>" + plural(bib.unknown.length, "entrada de la lista no está", "entradas de la lista no están") + " en la biblioteca.</p>") :
+        "<p class='hint'>No encuentro la lista de referencias escrita a mano: la bibliografía del Citador irá al final.</p>");
+
+    var cites = p.citations.filter(function (c) { return conv.filter === "all" || c.state === conv.filter; });
+    var list = cites.map(function (c) {
+      var refs = (c.keys || []).map(function (k) {
+        return "<div class='cvref" + ((c.retracted || []).indexOf(k) >= 0 ? " retracted" : "") + "'>" + (p.mode === "number" ? "<b>" + numOf(k) + "</b> " : "") + esc(refShort(k)) +
+          ((c.retracted || []).indexOf(k) >= 0 ? " <span class='badge danger'>retractada</span>" : "") + "</div>";
+      }).join("");
+      return "<li class='cvcite " + c.state + "' data-cv='" + c.id + "'>" +
+        "<div class='cvtop'><label class='check'><input type='checkbox' data-sel='" + c.id + "'" + (c.selected ? " checked" : "") + (c.keys && c.keys.length ? "" : " disabled") + "></label>" +
+        "<span class='badge " + c.state + "'>" + (c.state === "safe" ? "Segura" : "Revisar") + "</span>" +
+        (c.area === "fn" ? "<span class='badge'>nota " + (c.note + 1) + "</span>" : "") + (c.inTable ? "<span class='badge'>tabla</span>" : "") +
+        (p.mode === "number" ? "<input class='field small cvnums' data-nums='" + c.id + "' value='" + esc(numsText(c.nums)) + "' aria-label='Números de la cita'>" : "") + "</div>" +
+        "<div class='cvfrag' data-go='" + c.id + "' title='Ver en el documento'>…" + esc(c.before.slice(-70)) + "<mark>" + esc(c.text) + "</mark>" + esc(c.after) + "…</div>" +
+        refs + (c.reasons && c.reasons.length ? "<div class='cvwhy'>" + c.reasons.map(esc).join(" · ") + "</div>" : "") +
+        (c.info ? "<div class='cvwhy muted'>" + esc(c.info) + "</div>" : "") + "</li>";
+    }).join("");
+
+    box.innerHTML = "<div class='block'>" +
+      "<p><b>" + p.citations.length + "</b> citas " + (p.mode === "number" ? "numéricas" : "autor-año") + ": <b>" + p.safe + "</b> seguras, <b>" + p.review + "</b> para revisar" +
+      (p.dataLike ? ". " + plural(p.dataLike, "número entre paréntesis se ha tratado como dato", "números entre paréntesis se han tratado como datos") + " (p. ej. «28 (14)»)" : "") + ".</p>" +
+      warn.join("") + rowsHtml + opts + "</div>" +
+      "<div class='block'><div class='chips'>" +
+      [["all", "Todas", p.citations.length], ["review", "Revisar", p.review], ["safe", "Seguras", p.safe]].map(function (f) {
+        return "<button class='chip" + (conv.filter === f[0] ? " is-on" : "") + "' data-filter='" + f[0] + "'>" + f[1] + " (" + f[2] + ")</button>";
+      }).join("") + "</div><ul class='cvlist'>" + (list || "<li class='muted'>Nada en esta lista.</li>") + "</ul></div>";
+    updateConvertBar();
+
+    Array.prototype.forEach.call(box.querySelectorAll("[data-filter]"), function (b) { b.onclick = function () { conv.filter = b.dataset.filter; renderConvert(); }; });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-sel]"), function (b) { b.onchange = function () { cvById(b.dataset.sel).selected = b.checked; updateConvertBar(); }; });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-nums]"), function (inp) {
+      inp.onchange = function () {
+        var c = cvById(inp.dataset.nums);
+        if (!CV.setNumbers(p, c, inp.value)) { status("Escribe números, rangos o listas: 3, 3-5, 1,4,7", "error"); inp.value = numsText(c.nums); return; }
+        recount(); renderConvert();
+      };
     });
-    if (p.uncited.length) warn.push(plural(p.uncited.length, "referencia de la biblioteca no se cita", "referencias de la biblioteca no se citan") + " en el texto: no entrarán en la bibliografía.");
-    var changes = pv.changes.map(function (c) { return "<li>«" + esc(c.original) + "» → «" + esc(c.citador) + "»</li>"; }).join("");
-    var bad = (rep.checks || []).filter(function (c) { return !c.ok; });
-    var html = "<ul class='rules'>" + lines.join("") + "</ul>" +
-      (warn.length ? warn.map(function (w) { return "<p class='warn'>" + w + "</p>"; }).join("") : "") +
-      (changes ? "<details class='diffs'><summary>" + plural(pv.changes.length, "cita cambiará de texto", "citas cambiarán de texto") + "</summary><ul>" + changes + "</ul>" +
-        "<p class='hint'>Casi siempre es porque el año o el autor de la biblioteca (PubMed) no coincide con el que escribió el manuscrito. Puedes corregir la referencia después.</p></details>" : "") +
-      (bad.length ? "<details class='diffs'><summary>" + plural(bad.length, "referencia no queda idéntica", "referencias no quedan idénticas") + "</summary>" + bad.map(function (c) {
-        return "<div class='diff'><div><span class='muted'>Manuscrito</span> " + esc(c.original) + "</div><div><span class='muted'>Citador</span> " + esc(c.rendered) + "</div></div>";
-      }).join("") + "</details>" : "") +
-      (p.adopted ? "<label class='check'><input type='checkbox' id='cvAdopt' checked> Usar el título y la revista tal como los escribe el manuscrito (" + plural(p.adopted, "referencia", "referencias") + ")</label>" : "");
-    showDlg("Convertir citas", html, [
-      { label: "Cancelar", value: false },
-      { label: "Convertir", cls: "primary", fn: function () { var a = $("cvAdopt"); conv.adopt = a ? a.checked : true; return true; } }
-    ]).then(function (ok) { if (ok) applyConvert(); });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-go]"), function (el) {
+      el.onclick = function () {
+        var c = cvById(el.dataset.go);
+        adapter.selectConversionTarget(opFor(c)).then(function (ok) { if (!ok) status("No encuentro esa cita en el documento", "error"); });
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-confirm]"), function (b) {
+      b.onclick = function () {
+        var n = b.dataset.confirm, sel = box.querySelector("select[data-row='" + n + "']");
+        CV.setRow(p, n, sel && sel.value ? sel.value : null, true);
+        renderConvert();
+      };
+    });
+    if ($("cvFormat")) $("cvFormat").onchange = function () { conv.format = this.value; };
+    if ($("cvBib")) $("cvBib").onchange = function () { conv.replaceBib = this.checked; };
   }
 
-  function applyConvert() {
+  function recount() {
+    var p = conv.plan;
+    p.safe = p.citations.filter(function (c) { return c.state === "safe"; }).length;
+    p.review = p.citations.length - p.safe;
+    p.missingNumbers = [];
+    p.citations.forEach(function (c) { (c.missing || []).forEach(function (n) { if (p.missingNumbers.indexOf(n) < 0) p.missingNumbers.push(n); }); });
+  }
+
+  function cvById(id) { return conv.plan.citations.filter(function (c) { return String(c.id) === String(id); })[0]; }
+  function numsText(nums) {
+    if (!nums || !nums.length) return "";
+    var out = [], i = 0;
+    while (i < nums.length) {
+      var j = i;
+      while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+      out.push(j - i >= 2 ? nums[i] + "-" + nums[j] : j > i ? nums[i] + "," + nums[j] : String(nums[i]));
+      i = j + 1;
+    }
+    return out.join(",");
+  }
+  function describeIntext(ix) {
+    ix = E.normalizeIntext(ix || {});
+    if (ix.mode === "author-year") return "autor-año";
+    var f = ix.sup ? "superíndice" : ix.enclose === "brackets" ? "[1]" : ix.enclose === "parens" ? "(1)" : "1";
+    var pp = ix.punct === "after" ? " tras el punto" : ix.punct === "before" ? " antes del punto" : "";
+    return f + pp;
+  }
+  function currentStyleName() {
+    var c = cfg(), st = c.styleDef || ST.find(c.styleId);
+    return st ? st.name : c.styleId;
+  }
+  function opFor(c) {
+    var parsed = conv.parsed;
+    var same = parsed.wordTexts && parsed.wordTexts.length === parsed.paragraphs.length;
+    var para = c.area === "fn" ? parsed.notes[c.note].paragraphs[c.p] : parsed.paragraphs[c.p];
+    return { area: c.area, note: c.note, p: c.p, from: c.from, to: c.to, text: c.text, paraText: same || c.area === "fn" ? null : para.text };
+  }
+
+  function updateConvertBar() {
+    var p = conv.plan;
+    var safe = p.citations.filter(function (c) { return c.state === "safe" && c.keys.length; }).length;
+    var sel = p.citations.filter(function (c) { return c.selected && c.keys.length; }).length;
+    $("cvSafe").textContent = "Convertir las seguras (" + safe + ")";
+    $("cvSafe").disabled = !safe;
+    $("cvSel").textContent = "Convertir seleccionadas (" + sel + ")";
+    $("cvSel").disabled = !sel;
+  }
+
+  function convertNow(which) {
+    var p = conv.plan;
+    var chosen = p.citations.filter(function (c) { return c.keys && c.keys.length && (which === "safe" ? c.state === "safe" : c.selected); });
+    if (!chosen.length) return;
+    var ask = conv.replaceBib && p.bibliography
+      ? confirmDlg("Sustituir la lista de referencias", "Se borrará la lista escrita a mano (" + plural(p.bibliography.entries.length, "referencia", "referencias") + ") y en su lugar irá la bibliografía del Citador. Podrás revertirlo después.", "Convertir")
+      : Promise.resolve(true);
+    ask.then(function (ok) { if (ok) applyConvert(chosen); });
+  }
+
+  function applyConvert(chosen) {
     var p = conv.plan, parsed = conv.parsed;
-    status("Convirtiendo citas…", "", true);
-    // 1. referencias en la biblioteca (con el número del manuscrito) y en el documento
+    status("Convirtiendo " + plural(chosen.length, "cita", "citas") + "…", "", true);
+    // 1. referencias en la biblioteca y en el documento
     var keyMap = {};
     conv.entries.forEach(function (e) {
       var it = cleanItem(e.item);
       if (conv.fromFile) {
         var r = S.addItems([it], doc.items);
         keyMap[e.key] = r.keys[0];
-        if (r.existing && conv.adopt) adoptInto(r.keys[0], it);
-      } else {
-        keyMap[e.key] = e.key;
-        if (conv.adopt) adoptInto(e.key, it);
-      }
+        if (r.existing) adoptInto(r.keys[0], it);
+      } else { keyMap[e.key] = e.key; adoptInto(e.key, it); }
     });
     var realKeys = conv.entries.map(function (e) { return keyMap[e.key]; }).filter(Boolean);
-    if (conv.fromFile) S.createCollection(conv.name, realKeys);
-    addToDoc(realKeys);
+    if (conv.fromFile) {
+      var refs = {};
+      p.rows.forEach(function (r) { if (r.key && keyMap[r.key]) refs[keyMap[r.key]] = r.n; });
+      S.createCollection(conv.name, realKeys, p.source === "buscador" ? { manuscript: { tool: "buscador", refs: refs, imported: new Date().toISOString() } } : null);
+    }
+    var used = [];
+    chosen.forEach(function (c) { c.keys.forEach(function (k) { if (used.indexOf(keyMap[k]) < 0) used.push(keyMap[k]); }); });
+    addToDoc(used);
+
     // 2. citas y bibliografía en Word
-    var sameCount = parsed.wordTexts && parsed.wordTexts.length === parsed.paragraphs.length;
-    var ops = p.citations.filter(function (c) { return c.keys.length; }).map(function (c) {
-      var loc = {};
-      Object.keys(c.loc || {}).forEach(function (k) { loc[keyMap[k]] = c.loc[k]; });
-      return { p: c.p, from: c.from, to: c.to, text: c.text, cid: S.newKey(5), loc: loc,
-        keys: c.keys.map(function (k) { return keyMap[k]; }),
-        paraText: sameCount ? null : parsed.paragraphs[c.p].text };
+    var ops = chosen.map(function (c) {
+      var o = opFor(c);
+      o.cid = S.newKey(5);
+      o.keys = c.keys.map(function (k) { return keyMap[k]; });
+      o.loc = {};
+      Object.keys(c.loc || {}).forEach(function (k) { o.loc[keyMap[k]] = c.loc[k]; });
+      o.src = c;
+      return o;
     });
-    var bib = p.bibliography ? {
-      from: p.bibliography.from, to: p.bibliography.to, replace: p.bibliography.complete,
-      fromText: sameCount ? null : parsed.paragraphs[p.bibliography.from].text, toText: sameCount ? null : parsed.paragraphs[p.bibliography.to].text
-    } : null;
+    var bib = null, bibOriginal = null;
+    if (p.bibliography) {
+      var same = parsed.wordTexts && parsed.wordTexts.length === parsed.paragraphs.length;
+      var b0 = p.bibliography;
+      var replace = !!conv.replaceBib;
+      bib = { from: b0.from, to: b0.to, replace: replace,
+        fromText: same ? null : parsed.paragraphs[b0.from].text, toText: same ? null : parsed.paragraphs[b0.to].text };
+      if (replace) {
+        bibOriginal = [];
+        for (var i = b0.from; i <= b0.to; i++) bibOriginal.push({ text: parsed.paragraphs[i].text, runs: parsed.paragraphs[i].runs });
+      }
+    }
+    var before = JSON.parse(JSON.stringify(cfg()));
     return adapter.applyConversion(ops, bib).then(function (res) {
-      ops.forEach(function (o) { if (!o.notFound) doc.cites[o.cid] = { ids: o.keys, loc: o.loc }; });
+      ops.forEach(function (o) {
+        if (o.notFound) return;
+        var pt = (o.area === "fn" ? parsed.notes[o.note].paragraphs[o.p] : parsed.paragraphs[o.p]).text;
+        doc.cites[o.cid] = { ids: o.keys, loc: o.loc,
+          conv: { text: o.text, sup: !!o.src.sup && !o.src.unicode, kind: o.src.kind, nums: o.src.nums || null, area: o.area,
+            pre: /[\s\u00a0.,;:]*$/.exec(pt.slice(0, o.from))[0], post: /^[\s\u00a0.,;:]*/.exec(pt.slice(o.to))[0] } };
+      });
+      doc.conversion = { date: new Date().toISOString(), library: conv.name, source: p.source, converted: res.converted,
+        bibliography: { replaced: !!(res.bibliography && bib && bib.replace), paragraphs: res.bibliography ? bibOriginal : null } };
       if (!res.bibliography) return adapter.insertBibliography(null).then(function () { return res; });
       return res;
     }).then(function (res) {
-      // 3. formato: el del manuscrito
+      // 3. formato
       var c = cfg();
-      c.intext = E.normalizeIntext(Object.assign({}, c.intext, p.intext));
-      var rep = p.styleReport || {};
-      var style = p.style && rep.analyzed && rep.exact >= rep.analyzed / 2 ? ST.save(p.style)
-        : ST.find(p.kind === "author-year" ? "harvard" : "vancouver");
-      if (style.citation) style = Object.assign({}, style, { citation: Object.assign({}, style.citation, p.intext) });
-      if (style === p.style || /^user-/.test(style.id)) {
-        // DOI, PMID y URL: los que muestra la lista del manuscrito
-        var shown = {};
-        Object.keys(style.templates || {}).forEach(function (t) { (style.templates[t] || []).forEach(function (el) { shown[el.f] = true; if (el.alt) shown[el.alt] = true; }); });
-        c.bib.includeDOI = !!shown.doi; c.bib.includePMID = !!shown.pmid; c.bib.includeURL = !!shown.url;
+      var chain = Promise.resolve();
+      if (conv.format === "manuscript" && p.intext) {
+        c.intext = E.normalizeIntext(Object.assign({}, c.intext, p.intext));
+        var rep = p.styleReport || {};
+        var style = p.style && rep.analyzed && rep.exact >= rep.analyzed / 2 ? ST.save(p.style)
+          : ST.find(p.mode === "author-year" ? "harvard" : "vancouver");
+        if (style.citation) style = Object.assign({}, style, { citation: Object.assign({}, style.citation, p.intext) });
+        if (style === p.style || /^user-/.test(style.id)) {
+          var shown = {};
+          Object.keys(style.templates || {}).forEach(function (t) { (style.templates[t] || []).forEach(function (el) { shown[el.f] = true; if (el.alt) shown[el.alt] = true; }); });
+          c.bib.includeDOI = !!shown.doi; c.bib.includePMID = !!shown.pmid; c.bib.includeURL = !!shown.url;
+        }
+        chain = applyStyle(style, true);
       }
-      return applyStyle(style, true).then(function () {
-        var msg = plural(res.converted, "cita convertida", "citas convertidas") + (res.bibliography ? " y lista de referencias sustituida" : "");
-        if (res.notFound) msg += ". " + plural(res.notFound, "cita no se pudo localizar", "citas no se pudieron localizar") + " y sigue como texto";
-        status(msg, res.notFound ? "error" : "ok", !!res.notFound);
-        setView("cite");
-      });
+      return chain.then(function () {
+        // posición frente al punto: la del manuscrito; si mezcla, se conserva cada una y solo se arreglan espacios
+        var ix = cfg().intext;
+        if (ix.punct === "keep") {
+          ix.punct = "spaceonly";
+          return refresh().then(function () { cfg().intext.punct = "keep"; saveDoc(); });
+        }
+        return refresh();
+      }).then(function () { return res; });
+    }).then(function (res) {
+      saveDoc();
+      conv.report = buildReport(chosen, ops, res, keyMap);
+      conv.step = "report";
+      renderConvert();
+      status(plural(res.converted, "cita convertida", "citas convertidas") + (res.notFound ? ". " + plural(res.notFound, "no se pudo localizar", "no se pudieron localizar") : ""), res.notFound ? "error" : "ok", !!res.notFound);
     }).catch(function (e) { status("No se pudo convertir: " + errMsg(e), "error"); });
+  }
+
+  function buildReport(chosen, ops, res, keyMap) {
+    var p = conv.plan;
+    var newN = {};
+    (doc.bibliography || []).forEach(function (b) { if (b.n != null) newN[b.key] = b.n; });
+    var back = {};
+    Object.keys(keyMap).forEach(function (k) { back[keyMap[k]] = k; });
+    var changes = [], refChanges = [];
+    if (p.mode === "number") {
+      ops.forEach(function (o) {
+        if (o.notFound) return;
+        var d = doc.cites[o.cid];
+        var oldNums = o.keys.map(function (k) { return numOf(back[k]); });
+        var nn = o.keys.map(function (k) { return newN[k]; });
+        if (oldNums.join(",") !== nn.join(",")) changes.push({ before: o.src.before.slice(-50), from: o.text, to: d && d.text || "" });
+      });
+      Object.keys(newN).forEach(function (k) {
+        var old = numOf(back[k]);
+        if (old && old !== newN[k]) refChanges.push({ from: old, to: newN[k], label: refShort(back[k]) });
+      });
+      refChanges.sort(function (a, b) { return a.from - b.from; });
+    }
+    var retr = [];
+    chosen.forEach(function (c) { (c.retracted || []).forEach(function (k) { if (retr.indexOf(k) < 0) retr.push(k); }); });
+    return {
+      converted: res.converted, notFound: ops.filter(function (o) { return o.notFound; }).map(function (o) { return o.text + (typeof o.notFound === "string" ? " (" + o.notFound + ")" : ""); }),
+      excluded: p.citations.length - chosen.length,
+      missing: p.missingNumbers.slice(), uncited: p.uncited.map(function (k) { return (numOf(k) ? numOf(k) + ". " : "") + refShort(k); }),
+      changes: changes, refChanges: refChanges, retracted: retr.map(refShort), bibliography: res.bibliography
+    };
+  }
+
+  function renderConvertReport(box) {
+    var r = conv.report;
+    $("cvSub").textContent = "Conversión terminada";
+    var li = function (arr, fn) { return "<ul class='cvrep'>" + arr.map(function (x) { return "<li>" + fn(x) + "</li>"; }).join("") + "</ul>"; };
+    box.innerHTML = "<div class='block'>" +
+      "<ul class='rules'><li><b>" + plural(r.converted, "cita convertida", "citas convertidas") + "</b></li>" +
+      "<li>" + plural(r.excluded, "cita excluida", "citas excluidas") + " (siguen como texto)</li>" +
+      (r.notFound.length ? "<li class='danger'>" + plural(r.notFound.length, "cita no se pudo localizar", "citas no se pudieron localizar") + ": " + esc(r.notFound.join(", ")) + "</li>" : "") +
+      "<li>" + (r.bibliography ? "Bibliografía del Citador insertada" + (doc.conversion.bibliography.replaced ? " en lugar de la lista escrita a mano" : "") : "Bibliografía: sin cambios") + "</li></ul>" +
+      (r.missing.length ? "<p class='warn'>Números citados sin referencia: <b>" + esc(r.missing.join(", ")) + "</b></p>" : "") +
+      (r.uncited.length ? "<p class='warn'>Referencias que no se citan: " + esc(r.uncited.join("; ")) + "</p>" : "") +
+      (r.retracted.length ? "<p class='warn danger'>Se han convertido citas a referencias retractadas: " + esc(r.retracted.join("; ")) + "</p>" : "") +
+      (r.refChanges.length ? "<h2>Cambios de numeración</h2><p class='hint'>El manuscrito no seguía el orden de aparición; el Citador numera por orden de aparición.</p>" +
+        li(r.refChanges, function (x) { return "Referencia <b>" + x.from + "</b> → <b>" + x.to + "</b> · " + esc(x.label); }) +
+        "<details><summary>" + plural(r.changes.length, "cita cambia", "citas cambian") + " de número</summary>" +
+        li(r.changes, function (x) { return "…" + esc(x.before) + " «" + esc(x.from) + "» → «" + esc(x.to) + "»"; }) + "</details>" : (conv.plan.mode === "number" ? "<p class='hint'>Sin cambios de numeración.</p>" : "")) +
+      "<div class='row'><button class='secondary' id='cvRevert'>Revertir la conversión</button><button class='primary' id='cvDone'>Hecho</button></div></div>";
+    $("cvRevert").onclick = revertConvert;
+    $("cvDone").onclick = function () { conv = null; setView("cite"); };
+  }
+
+  function revertConvert() {
+    if (!doc.conversion) return;
+    confirmDlg("Revertir la conversión", "Las citas convertidas vuelven a ser texto, como estaban" +
+      (doc.conversion.bibliography && doc.conversion.bibliography.replaced ? ", y la bibliografía del Citador se cambia por la lista original" : "") + ".", "Revertir").then(function (ok) {
+      if (!ok) return;
+      var cites = {};
+      Object.keys(doc.cites).forEach(function (cid) { if (doc.cites[cid].conv) cites[cid] = doc.cites[cid].conv; });
+      var bp = doc.conversion.bibliography && doc.conversion.bibliography.replaced ? doc.conversion.bibliography.paragraphs : null;
+      status("Revirtiendo…", "", true);
+      adapter.revertConversion(cites, bp).then(function (res) {
+        Object.keys(cites).forEach(function (cid) { delete doc.cites[cid]; });
+        doc.conversion = null;
+        saveDoc();
+        return refresh().then(function () {
+          status(plural(res.reverted, "cita devuelta", "citas devueltas") + " a texto" + (res.bibliography ? " y lista original restaurada" : ""), "ok");
+          conv = { step: "choose" };
+          renderConvert();
+        });
+      }).catch(function (e) { status("No se pudo revertir: " + errMsg(e), "error"); });
+    });
   }
 
   /** Título, revista y URL del manuscrito en una referencia que ya estaba en la biblioteca (si solo cambian mayúsculas). */
   function adoptInto(key, it) {
     var have = S.getItem(key);
     if (!have) return;
-    var same = function (x) { return String(x || "").toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").replace(/^the\s+/, "").replace(/[\s\u00a0]+/g, " ").trim(); };
+    var same = function (x) { return String(x || "").toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").replace(/^the\s+/, "").replace(/[\s ]+/g, " ").trim(); };
     var upd = JSON.parse(JSON.stringify(have)), ch = false;
     ["title", "container-title", "URL"].forEach(function (f) {
       if (it[f] && have[f] && it[f] !== have[f] && same(it[f]) === same(have[f])) { upd[f] = it[f]; ch = true; }
@@ -1191,7 +1498,8 @@
       var on = t.getAttribute("data-view") === v;
       t.classList.toggle("is-on", on); t.setAttribute("aria-selected", on);
     });
-    ["cite", "library", "format"].forEach(function (x) { $("view-" + x).hidden = x !== v; });
+    ["cite", "library", "format", "convert"].forEach(function (x) { if ($("view-" + x)) $("view-" + x).hidden = x !== v; });
+    if (v === "convert") renderConvert();
     if (v === "format") renderFormat();
     if (v === "library") renderLibList();
     if (v === "cite") renderCiteList();
@@ -1297,6 +1605,9 @@
     });
     $("btnExport").onclick = exportScope;
     if ($("btnConvert")) $("btnConvert").onclick = openConvert;
+    if ($("cvBack")) $("cvBack").onclick = function () { conv = null; setView("library"); };
+    if ($("cvSafe")) $("cvSafe").onclick = function () { convertNow("safe"); };
+    if ($("cvSel")) $("cvSel").onclick = function () { convertNow("selected"); };
 
     // Formulario
     $("itemForm").addEventListener("submit", submitItemForm);
@@ -1403,6 +1714,7 @@
       doc.cites = d.cites || {};
       doc.bibliography = d.bibliography || [];
       doc.linked = d.linked !== false;
+      doc.conversion = d.conversion || null;
       var last = S.getPref("lastConfig", null);
       var conf = d.config || JSON.parse(JSON.stringify(last || DEFAULT_CONFIG));
       // configuración de la versión 1 (estilos CSL)

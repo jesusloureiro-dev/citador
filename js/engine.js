@@ -84,6 +84,8 @@
     var nb = before, na = after;
     var mb = /([.,;:])(\s*)$/.exec(before);
     var ma = /^(\s*)([.,;:])/.exec(after);
+    // «spaceonly»: no mueve la puntuación, solo ajusta el espacio delante de la cita (al convertir citas a mano)
+    if (mode === "spaceonly") { mb = null; ma = null; }
     if (mb && want(mb[1]) === "before" && !ma && !(mb[1] === "." && ABBREV.test(before))) {
       nb = before.slice(0, mb.index);
       na = mb[1] + (after && !/^\s/.test(after) && mb[2] ? " " : "") + after;
@@ -96,6 +98,21 @@
       var core = nb.replace(/[ \u00a0]+$/, "");
       if (core) nb = core + (sup || /[(\[\u2014\u2013-]$/.test(core) ? "" : gap);
     }
+    if (nb === before && na === after) return null;
+    return { before: nb, after: na };
+  }
+
+  /**
+   * Revertir una conversión: deja los espacios y signos de puntuación pegados a la cita como estaban
+   * en el manuscrito. want = {pre: final original del texto anterior, post: principio original del posterior}
+   * (solo espacios y . , ; :). Devuelve {before, after} o null si no hay que cambiar nada.
+   */
+  function restoreContext(before, after, want) {
+    if (!want) return null;
+    before = before || ""; after = after || "";
+    var tb = /[\s\u00a0.,;:]*$/.exec(before)[0], ha = /^[\s\u00a0.,;:]*/.exec(after)[0];
+    var nb = before.slice(0, before.length - tb.length) + (want.pre || "");
+    var na = (want.post || "") + after.slice(ha.length);
     if (nb === before && na === after) return null;
     return { before: nb, after: na };
   }
@@ -400,7 +417,7 @@
     DEFAULT_INTEXT: DEFAULT_INTEXT,
     PRESETS: PRESETS,
     normalizeIntext: normalizeIntext,
-    punctuate: punctuate, tailDiff: tailDiff, headDiff: headDiff,
+    punctuate: punctuate, restoreContext: restoreContext, tailDiff: tailDiff, headDiff: headDiff,
     matchPreset: matchPreset,
     authorLabel: authorLabel,
     yearOf: yearOf,

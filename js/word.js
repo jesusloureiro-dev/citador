@@ -38,7 +38,10 @@
    */
   function fixPunctuation(ctx, ccs, intext) {
     var E = root.CitadorEngine;
-    if (!intext || !intext.punct || intext.punct === "keep" || !ccs.length) return Promise.resolve();
+    // intext puede ser una función (i, antes, después) → {before, after} (al revertir una conversión)
+    var fn = typeof intext === "function" ? intext : null;
+    if (!fn && (!intext || !intext.punct || intext.punct === "keep")) return Promise.resolve();
+    if (!ccs.length) return Promise.resolve();
     var probes = ccs.map(function (cc) {
       var para = cc.parentParagraph;
       var before = para.getRange("Start").expandTo(cc.getRange("Before"));
@@ -48,9 +51,9 @@
     });
     return ctx.sync().then(function () {
       var todo = [];
-      probes.forEach(function (p) {
+      probes.forEach(function (p, i) {
         var bt = p.before.text || "", at = p.after.text || "";
-        var r = E.punctuate(bt, at, intext);
+        var r = fn ? fn(i, bt, at) : E.punctuate(bt, at, intext);
         if (!r) return;
         var t = E.tailDiff(bt, r.before), h = E.headDiff(at, r.after);
         if (t.del) { p.tailHits = p.before.search(t.del, { matchCase: true }); p.tailHits.load("items"); }
@@ -70,6 +73,51 @@
           if (p.head.ins) { var r2 = p.cc.getRange("After").insertText(p.head.ins, "After"); r2.font.superscript = false; }
         });
         return ctx.sync();
+      });
+    });
+  }
+
+  function footnotesSupported() {
+    try { return !!(root.Office && Office.context.requirements.isSetSupported("WordApi", "1.5")); } catch (e) { return false; }
+  }
+
+  /**
+   * Localiza en Word el rango de cada cita escrita a mano: busca su texto en su párrafo (del cuerpo o de una
+   * nota al pie) y elige la aparición más cercana a la posición leída. Si Word cuenta distinto, no arriesga.
+   * Devuelve [{op, range | null, why}].
+   */
+  function locateAll(ctx, ops) {
+    var body = ctx.document.body.paragraphs;
+    body.load("items/text");
+    var needFn = ops.some(function (o) { return o.area === "fn"; });
+    var notes = needFn && footnotesSupported() ? ctx.document.body.footnotes : null;
+    if (notes) notes.load("items");
+    return ctx.sync().then(function () {
+      var noteParas = [];
+      if (notes) notes.items.forEach(function (nt) { var ps = nt.body.paragraphs; ps.load("items/text"); noteParas.push(ps); });
+      return ctx.sync().then(function () {
+        var jobs = ops.map(function (op) {
+          var coll = op.area === "fn" ? noteParas[op.note] : body;
+          if (!coll) return { op: op, why: op.area === "fn" ? "nota al pie (esta versión de Word no deja editarlas desde un complemento)" : "párrafo" };
+          var texts = coll.items.map(function (p) { return p.text; });
+          var pi = op.area === "fn" ? (op.p < texts.length ? op.p : -1) : alignParagraph(texts, op.p, op.paraText);
+          if (pi < 0) return { op: op, why: "párrafo" };
+          var t = texts[pi], occ = [], i = t.indexOf(op.text);
+          while (i >= 0) { occ.push(i); i = t.indexOf(op.text, i + op.text.length); }
+          if (!occ.length) return { op: op, why: "texto" };
+          var k = 0, best = Infinity;
+          occ.forEach(function (pos, j) { var d = Math.abs(pos - op.from); if (d < best) { best = d; k = j; } });
+          var hits = coll.items[pi].search(op.text.length > 250 ? op.text.slice(0, 250) : op.text, { matchCase: true });
+          hits.load("items");
+          return { op: op, hits: hits, k: k, count: occ.length };
+        });
+        return ctx.sync().then(function () {
+          return jobs.map(function (j) {
+            if (!j.hits) return { op: j.op, range: null, why: j.why };
+            if (j.hits.items.length !== j.count || !j.hits.items[j.k]) return { op: j.op, range: null, why: "búsqueda" };
+            return { op: j.op, range: j.hits.items[j.k] };
+          });
+        });
       });
     });
   }
@@ -267,6 +315,7 @@
         return ctx.sync().then(function () {
           var parsed = root.CitadorConvert.parseParagraphs(ox.value);
           parsed.wordTexts = paras.items.map(function (p) { return p.text; });
+          parsed.footnotesSupported = footnotesSupported();
           return parsed;
         });
       });
@@ -274,44 +323,28 @@
 
     /**
      * Aplica la conversión.
-     * ops: [{p, from, to, text, cid, keys}] (párrafo y posición según readForConversion)
-     * bib: {from, to, replace} — párrafos de la lista antigua; replace=false la deja y pone la nueva delante.
+     * ops: [{area, note, p, from, to, text, paraText, cid, keys}] (posición según readForConversion)
+     * bib: {from, to, replace, fromText, toText} — párrafos de la lista antigua; replace=false la deja y pone la nueva delante.
      * Devuelve {converted, notFound, bibliography}.
      */
     applyConversion: function (ops, bib) {
       return Word.run(function (ctx) {
-        var paras = ctx.document.body.paragraphs;
-        paras.load("items/text");
-        return ctx.sync().then(function () {
-          var texts = paras.items.map(function (p) { return p.text; });
-          var jobs = [];
-          ops.forEach(function (op) {
-            var pi = alignParagraph(texts, op.p, op.paraText);
-            if (pi < 0) { op.notFound = true; return; }
-            var t = texts[pi];
-            // qué aparición del texto de la cita es (la más cercana a la posición prevista)
-            var occ = [], i = t.indexOf(op.text);
-            while (i >= 0) { occ.push(i); i = t.indexOf(op.text, i + op.text.length); }
-            if (!occ.length) { op.notFound = true; return; }
-            var k = 0, best = Infinity;
-            occ.forEach(function (pos, j) { var d = Math.abs(pos - op.from); if (d < best) { best = d; k = j; } });
-            var hits = paras.items[pi].search(op.text.length > 250 ? op.text.slice(0, 250) : op.text, { matchCase: true });
-            hits.load("items");
-            jobs.push({ op: op, hits: hits, k: k, count: occ.length });
+        return locateAll(ctx, ops).then(function (found) {
+          var n = 0;
+          found.forEach(function (f) {
+            if (!f.range) { f.op.notFound = f.why || true; return; }
+            var cc = f.range.insertContentControl();
+            cc.tag = citationTag(f.op.cid, f.op.keys);
+            cc.title = "Cita";
+            cc.appearance = "BoundingBox";
+            n++;
           });
-          return ctx.sync().then(function () {
-            var n = 0;
-            jobs.forEach(function (j) {
-              // si Word cuenta distinto las apariciones, no se arriesga
-              if (j.hits.items.length !== j.count || !j.hits.items[j.k]) { j.op.notFound = true; return; }
-              var cc = j.hits.items[j.k].insertContentControl();
-              cc.tag = citationTag(j.op.cid, j.op.keys);
-              cc.title = "Cita";
-              cc.appearance = "BoundingBox";
-              n++;
-            });
-            var bibDone = false;
-            if (bib) {
+          var bibDone = false;
+          if (bib) {
+            var paras = ctx.document.body.paragraphs;
+            paras.load("items/text");
+            return ctx.sync().then(function () {
+              var texts = paras.items.map(function (p) { return p.text; });
               var a = alignParagraph(texts, bib.from, bib.fromText), b = alignParagraph(texts, bib.to, bib.toText);
               if (a >= 0 && b >= a) {
                 var first = paras.items[a];
@@ -323,10 +356,76 @@
                 bc.appearance = "BoundingBox";
                 bibDone = true;
               }
-            }
-            return ctx.sync().then(function () {
-              return { converted: n, notFound: ops.filter(function (o) { return o.notFound; }).length, bibliography: bibDone };
+              return ctx.sync();
+            }).then(function () { return { converted: n, notFound: ops.filter(function (o) { return o.notFound; }).length, bibliography: bibDone }; });
+          }
+          return ctx.sync().then(function () { return { converted: n, notFound: ops.filter(function (o) { return o.notFound; }).length, bibliography: false }; });
+        });
+      });
+    },
+
+    /** Selecciona en el documento una cita escrita a mano (revisión antes de convertir). */
+    selectConversionTarget: function (op) {
+      return Word.run(function (ctx) {
+        return locateAll(ctx, [op]).then(function (found) {
+          if (!found[0].range) return false;
+          found[0].range.select();
+          return ctx.sync().then(function () { return true; });
+        });
+      });
+    },
+
+    /**
+     * Deshace una conversión: cada cita vuelve a su texto original (y superíndice) sin control de contenido,
+     * y la bibliografía del Citador se cambia por los párrafos de la lista original.
+     * cites: {cid: {text, sup}}; bibParagraphs: [{runs:[{t,i,b,sup}]}] o null.
+     */
+    revertConversion: function (cites, bibParagraphs) {
+      return Word.run(function (ctx) {
+        var lists = [ctx.document.body.contentControls];
+        var notes = null;
+        if (footnotesSupported()) { notes = ctx.document.body.footnotes; notes.load("items"); }
+        return ctx.sync().then(function () {
+          if (notes) notes.items.forEach(function (nt) { lists.push(nt.body.contentControls); });
+          lists.forEach(function (l) { l.load("items/tag"); });
+          return ctx.sync();
+        }).then(function () {
+          var n = 0, bibDone = false, restored = [];
+          lists.forEach(function (l) {
+            l.items.forEach(function (cc) {
+              var tag = cc.tag || "";
+              if (tag.indexOf(TAG_C) === 0) {
+                var cid = tag.slice(TAG_C.length).split(":")[0];
+                var o = cites[cid];
+                if (!o) return;
+                var r = cc.insertText(o.text, "Replace");
+                r.font.superscript = !!o.sup;
+                restored.push({ cc: cc, o: o });
+                n++;
+              } else if (tag === TAG_BIB && bibParagraphs) {
+                bibParagraphs.forEach(function (bp) {
+                  var np = cc.insertParagraph("", "Before");
+                  (bp.runs && bp.runs.length ? bp.runs : [{ t: bp.text || "" }]).forEach(function (run) {
+                    if (!run.t) return;
+                    var rr = np.insertText(run.t, "End");
+                    rr.font.italic = !!run.i; rr.font.bold = !!run.b; rr.font.superscript = !!run.sup;
+                  });
+                });
+                cc.delete(false);
+                bibDone = true;
+              }
             });
+          });
+          var E = root.CitadorEngine;
+          // espacios y puntuación junto a cada cita, como estaban en el manuscrito; después se quita el control
+          return ctx.sync().then(function () {
+            return fixPunctuation(ctx, restored.map(function (x) { return x.cc; }), function (i, b, a) {
+              var o = restored[i].o;
+              return o.pre == null && o.post == null ? null : E.restoreContext(b, a, { pre: o.pre || "", post: o.post || "" });
+            });
+          }).then(function () {
+            restored.forEach(function (x) { x.cc.delete(true); });
+            return ctx.sync().then(function () { return { reverted: n, bibliography: bibDone }; });
           });
         });
       });

@@ -86,9 +86,9 @@
           <p class="hint">Bibliotecas de Citador (.citador), RIS (EndNote, Mendeley, Zotero, Scopus, Web of Science), PubMed .nbib, BibTeX y CSL-JSON.</p>
         </div>
         <div class="block">
-          <h2>Manuscrito hecho con otro gestor</h2>
-          <p class="hint">Si las citas son de EndNote, Mendeley o Zotero, o están escritas a mano, el Citador las cambia por las suyas con la biblioteca del manuscrito que exporta el buscador de referencias.</p>
-          <button class="secondary" id="btnConvert">Convertir citas del documento…</button>
+          <h2>Citas escritas a mano</h2>
+          <p class="hint">Si las citas del manuscrito están escritas a mano ([1], (1), superíndice o autor-año), o vienen de EndNote, Mendeley o Zotero convertidas en texto, el Citador las cambia por las suyas con la biblioteca del manuscrito que exporta el buscador de referencias.</p>
+          <button class="secondary" id="btnConvert">Convertir citas escritas a mano…</button>
         </div>
         <div class="block">
           <input id="libQ" type="search" class="field" placeholder="Filtrar por autor, título, año, PMID…" aria-label="Filtrar">
@@ -96,6 +96,20 @@
           <div class="row end">
             <button class="secondary" id="btnExport">Exportar o compartir…</button>
           </div>
+        </div>
+      </section>
+
+      <!-- CONVERTIR CITAS ESCRITAS A MANO -->
+      <section class="view" id="view-convert" hidden>
+        <div class="block cvhead">
+          <button class="linkbtn" id="cvBack">‹ Biblioteca</button>
+          <h2>Convertir citas escritas a mano</h2>
+          <p class="hint" id="cvSub"></p>
+        </div>
+        <div id="cvBody"></div>
+        <div class="cvbar" id="cvBar" hidden>
+          <button class="secondary" id="cvSafe">Convertir las seguras</button>
+          <button class="primary" id="cvSel">Convertir seleccionadas</button>
         </div>
       </section>
 

@@ -185,8 +185,8 @@
     if (!c) return;
     fn(c); c.updated = now(); saveLib();
   }
-  function createCollection(name, keys) {
-    var c = { id: newKey(8), name: name, keys: (keys || []).slice(), updated: now() };
+  function createCollection(name, keys, extra) {
+    var c = Object.assign({ id: newKey(8), name: name, keys: (keys || []).slice(), updated: now() }, extra || {});
     lib.collections[c.id] = c;
     saveLib();
     return JSON.parse(JSON.stringify(c));
@@ -250,6 +250,7 @@
       items: doc.items, cites: doc.cites, bibliography: doc.bibliography || [],
       config: doc.config, library: doc.library || null
     };
+    if (doc.conversion) data.conversion = doc.conversion;
     return '<citador xmlns="' + NS + '" version="' + DOC_VERSION + '"><data>' + xmlEsc(JSON.stringify(data)) + "</data></citador>";
   }
 
@@ -305,7 +306,7 @@
       return call(function (cb) { list[list.length - 1].getXmlAsync(cb); }).then(function (xml) {
         var d = fromXml(xml) || {};
         var out = { items: d.items || {}, cites: d.cites || {}, config: d.config || null, library: d.library || null,
-          bibliography: d.bibliography || [], linked: d.linked !== false, version: d.version || 2 };
+          bibliography: d.bibliography || [], linked: d.linked !== false, version: d.version || 2, conversion: d.conversion || null };
         out.migrated = migrateDoc(out);
         return out;
       });

@@ -278,3 +278,33 @@ body.demo .pane { width: 360px; flex: none; height: 100vh; overflow: auto; borde
 .acct-in { flex: 1; min-width: 0; }
 .acct-in.code { letter-spacing: .2em; font-variant-numeric: tabular-nums; }
 #acctBox .row { flex-wrap: nowrap; }
+
+/* Convertir citas escritas a mano */
+.cvhead h2 { margin: 6px 0 2px; }
+.cvlist { list-style: none; margin: 0; padding: 0; }
+.cvcite { border: 1px solid var(--rule); border-left-width: 3px; border-radius: var(--r); padding: 7px 9px; margin: 0 0 8px; }
+.cvcite.safe { border-left-color: var(--ok); }
+.cvcite.review { border-left-color: var(--hl); background: var(--hl-soft); }
+.cvtop { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.cvtop .check { margin: 0; }
+.cvtop .cvnums { margin-left: auto; width: 84px; flex: 0 0 84px; padding: 2px 6px; min-height: 0; }
+.cvfrag { font-family: var(--serif); font-size: 13px; cursor: pointer; color: var(--text); line-height: 1.4; }
+.cvfrag:hover { text-decoration: underline dotted; }
+.cvfrag mark { background: var(--hl); color: #1b2528; padding: 0 2px; border-radius: 2px; }
+.cvref { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.cvref b { color: var(--text); }
+.cvref.retracted { color: var(--danger); }
+.cvwhy { font-size: 12px; margin-top: 4px; }
+.badge { display: inline-block; font-size: 11px; border-radius: 10px; padding: 0 7px; border: 1px solid var(--rule); color: var(--muted); }
+.badge.safe { border-color: var(--ok); color: var(--ok); }
+.badge.review { border-color: #b08900; color: #7a5f00; background: var(--paper); }
+.badge.danger, .warn.danger, li.danger { color: var(--danger); border-color: var(--danger); }
+.cvtable { margin: 8px 0; }
+.cvtable summary { cursor: pointer; font-weight: 600; }
+.cvrows { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; }
+.cvrows li { padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.cvrows li.doubt { background: var(--hl-soft); }
+.cvrows select { flex: 1; min-width: 0; }
+.cvrep { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
+.cvbar { position: sticky; bottom: 0; display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px; background: var(--paper); border-top: 1px solid var(--rule); }
+@media (prefers-color-scheme: dark) { .badge.review { color: var(--hl); border-color: var(--hl); } .cvfrag mark { color: #1b2528; } }
