@@ -668,6 +668,8 @@
     var numeric = count.brackets + count.parens + count.sup;
     var mode = count["author-year"] > numeric ? "author-year" : numeric ? "number" : null;
     var dom = mode === "number" ? ["sup", "brackets", "parens"].sort(function (a, b) { return count[b] - count[a]; })[0] : mode;
+    // al revisar lo que quedó tras una conversión, el estilo dominante es el del manuscrito entero
+    if (deps.kind && deps.kind !== "author-year" && mode === "number") dom = deps.kind;
 
     var cites = all.filter(function (c) { return mode === "author-year" ? c.kind === "author-year" : c.kind !== "author-year"; });
     cites.sort(function (a, b) {
@@ -703,7 +705,7 @@
     var used = {};
     cites.forEach(function (c) { (c.keys || []).forEach(function (k) { used[k] = true; }); });
     var inTable = mode === "number" ? Object.keys(table).map(function (n) { return table[n].key; }).filter(Boolean) : lib.map(function (e) { return e.key; });
-    var uncited = inTable.filter(function (k, i, a) { return !used[k] && a.indexOf(k) === i; });
+    var uncited = deps.remaining ? [] : inTable.filter(function (k, i, a) { return !used[k] && a.indexOf(k) === i; });
     var missingNumbers = [];
     cites.forEach(function (c) { (c.missing || []).forEach(function (n) { if (missingNumbers.indexOf(n) < 0) missingNumbers.push(n); }); });
 

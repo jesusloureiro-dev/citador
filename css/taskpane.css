@@ -319,3 +319,19 @@ body.demo .pane { width: 360px; flex: none; height: 100vh; overflow: auto; borde
 .wfields .wex { font-family: var(--serif); font-size: 13px; background: var(--hl-soft); padding: 6px 8px; border-radius: 4px; margin: 0 0 8px; }
 .wfields label.stack.small { font-size: 12px; margin-bottom: 5px; }
 .wfields label.stack.small .field { padding: 4px 7px; }
+
+/* Espacio de la biblioteca */
+.usage .usagehead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.usage .usagehead.doc { margin-top: 12px; }
+.usage .usagehead .muted { font-size: 11px; }
+.usagebar { height: 8px; border-radius: 4px; background: var(--rule); overflow: hidden; margin: 6px 0 4px; }
+.usagebar span { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
+.usagebar.lvl-warn span { background: #d39b00; }
+.usagebar.lvl-danger span { background: var(--danger); }
+.usagetxt { font-size: 12px; margin: 0 0 4px; }
+.usagewarn { border-radius: var(--r); padding: 6px 8px; margin: 6px 0; font-size: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.usagewarn p { margin: 0; }
+.usagewarn.lvl-warn { background: #fff4d6; color: #5c4400; border: 1px solid #e8c35a; }
+.usagewarn.lvl-danger { background: #fde8e6; color: #7a1c12; border: 1px solid #e59c93; }
+@media (prefers-color-scheme: dark) { .usagewarn.lvl-warn { background: #3a3014; color: #f2d98a; border-color: #6b5620; } .usagewarn.lvl-danger { background: #3b1b18; color: #f3b4ab; border-color: #7a3a32; } }
+.usage .hint { margin: 2px 0 0; }

@@ -111,3 +111,7 @@ body.webapp { font-size: 14px; background: var(--wash); height: 100vh; display: 
   .stylesgrid { grid-template-columns: 1fr; }
   .mainhead h1 { font-size: 22px; }
 }
+
+/* Espacio de la biblioteca en la barra lateral */
+.side-usage { margin: 14px 10px 6px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.side-usage .usagewarn { flex-direction: column; align-items: flex-start; }

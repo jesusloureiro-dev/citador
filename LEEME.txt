@@ -44,22 +44,37 @@ Novedades de la versión 2:
 Aplicación web (sin Word): https://TU-USUARIO.github.io/citador/app.html
 Para tener la misma biblioteca en todos tus equipos, sigue GUIA-SINCRONIZACION.txt.
 
-Convertir citas escritas a mano (o de EndNote, Mendeley, Zotero ya convertidas en texto):
-1. Pasa la lista de referencias del manuscrito por el buscador de referencias, valida y exporta
-   la biblioteca (.citador). Impórtala en el Citador (Biblioteca > Desde archivo): guarda el número
-   que tenía cada referencia en el manuscrito.
-2. Si el documento aún tiene campos de EndNote, conviértelo antes en texto
+Convertir citas del documento (citas escritas a mano, o de EndNote, Mendeley o Zotero ya
+convertidas en texto), con el Buscador de referencias integrado:
+1. Si el documento aún tiene campos de EndNote, conviértelo antes en texto
    (EndNote > Convert Citations and Bibliography > Convert to Plain Text). En Mendeley o
-   Zotero: Unlink citations / Desvincular citas.
-3. Guarda una copia del documento.
-4. En el Citador: Biblioteca > Convertir citas escritas a mano… La biblioteca del buscador sale elegida.
-   Pulsa «Leer el documento» y revisa: cada cita aparece como Segura o Revisar, con su frase,
-   sus números (se pueden corregir) y sus referencias. Clic en la frase para verla en Word.
-5. «Convertir las seguras» o «Convertir seleccionadas». Al final verás el informe (con los cambios
-   de numeración) y el botón «Revertir la conversión», que también está después en el mismo sitio.
+   Zotero: Unlink citations / Desvincular citas. Guarda una copia del documento.
+2. En el Citador: Biblioteca > «Convertir citas del documento…» > «Buscar las referencias».
+   El panel lee la lista de referencias del final del manuscrito y abre el Buscador en una
+   ventana grande, con la lista ya cargada. A Internet (PubMed y Crossref) solo va esa lista;
+   el resto del manuscrito no sale del equipo.
+3. En el Buscador, revisa y valida cada referencia. Marca «Guardar también en mi biblioteca
+   personal» si las quieres fuera de este documento. Pulsa «Enviar al Citador».
+4. La ventana se cierra, las referencias entran en la biblioteca del documento (viaja dentro
+   del .docx) y el Citador convierte de golpe las citas seguras y la bibliografía. Si quedan
+   dudosas, «Revisar las que faltan»: cada cita con su frase, sus números (se pueden corregir)
+   y sus referencias; clic en la frase para verla en Word.
+5. Al final verás el informe (con los cambios de numeración) y el botón «Revertir la
+   conversión», que también está después en el mismo sitio.
+Si ya tienes la biblioteca del manuscrito (.citador exportado del Buscador, o importada antes),
+elige «Ya tengo la biblioteca del manuscrito» y pulsa «Leer el documento». También puedes
+pegar la lista a mano en el Buscador. El Buscador funciona también suelto:
+https://TU-USUARIO.github.io/citador/buscador.html (exporta .citador).
 Reconoce [1], (1), superíndices, ¹²³, rangos y listas, en el texto, tablas y notas al pie
 (las notas al pie, solo en las versiones de Word que dejan editarlas desde un complemento, como
 Microsoft 365 actualizado; si no, el Citador avisa y las deja como texto). También autor-año.
+
+Espacio de la biblioteca (pantalla Biblioteca del panel y barra lateral de la aplicación web):
+- Mi biblioteca personal se guarda en el navegador, que admite unos 5 MB. Verás cuántas
+  referencias hay, cuánto ocupan y qué parte del espacio usan. Aviso ámbar al 70 % y rojo al
+  90 %, con un botón «Exportar copia».
+- La biblioteca de este documento va dentro del .docx y no cuenta para ese límite.
+- Los tamaños son aproximados.
 
 Crear un estilo a partir de ejemplos (Formato > Crear un estilo a partir de ejemplos):
 - Hay una caja por tipo de referencia: artículos (obligatorio, al menos dos), libros, capítulos,

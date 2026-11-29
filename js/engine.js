@@ -26,16 +26,18 @@
     autoFromStyle: true    // ajustar al elegir estilo de bibliografía
   };
 
+  // El Citador ya no mueve el punto ni la coma al cambiar de formato (24/11/2026): la cita va donde se
+  // escribe, como en EndNote, Zotero o Mendeley. Por eso los formatos no llevan «punct».
   var PRESETS = [
-    { id: "brackets", label: "Corchetes", cfg: { mode: "number", enclose: "brackets", sup: false, punct: "before" } },
-    { id: "parens", label: "Paréntesis", cfg: { mode: "number", enclose: "parens", sup: false, punct: "before" } },
-    { id: "sup-after", label: "Superíndice tras el punto", cfg: { mode: "number", enclose: "none", sup: true, punct: "after" } },
-    { id: "sup-before", label: "Superíndice antes del punto", cfg: { mode: "number", enclose: "none", sup: true, punct: "before" } },
-    { id: "author-year", label: "Autor, año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", ", punct: "before" } },
-    { id: "author-year-nc", label: "Autor año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: " ", punct: "before" } },
-    { id: "author-number", label: "Autor + número", cfg: { mode: "author-number", enclose: "brackets", sup: false, punct: "before" } },
-    { id: "author-sup", label: "Autor + superíndice", cfg: { mode: "author-number", enclose: "none", sup: true, punct: "before" } }
+    { id: "brackets", label: "Corchetes", cfg: { mode: "number", enclose: "brackets", sup: false } },
+    { id: "parens", label: "Paréntesis", cfg: { mode: "number", enclose: "parens", sup: false } },
+    { id: "sup", label: "Superíndice", cfg: { mode: "number", enclose: "none", sup: true } },
+    { id: "author-year", label: "Autor, año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: ", " } },
+    { id: "author-year-nc", label: "Autor año", cfg: { mode: "author-year", enclose: "parens", sup: false, ayInner: " " } },
+    { id: "author-number", label: "Autor + número", cfg: { mode: "author-number", enclose: "brackets", sup: false } },
+    { id: "author-sup", label: "Autor + superíndice", cfg: { mode: "author-number", enclose: "none", sup: true } }
   ];
+
 
   function assign(target) {
     for (var i = 1; i < arguments.length; i++) {
@@ -47,7 +49,11 @@
   }
 
   function normalizeIntext(cfg) {
-    return assign({}, DEFAULT_INTEXT, cfg || {});
+    var c = assign({}, DEFAULT_INTEXT, cfg || {});
+    // la puntuación no se mueve: los documentos y estilos anteriores con «before»/«after» quedan en «keep».
+    // «spaceonly» (quitar el espacio sobrante delante de un superíndice) solo lo usa la conversión de citas.
+    if (c.punct !== "spaceonly") c.punct = "keep";
+    return c;
   }
 
   function presetMatches(preset, cfg) {

@@ -154,7 +154,16 @@
   // ---------------------------------------------------------------------------
   // Navegación
   // ---------------------------------------------------------------------------
+  var usageTimer = null;
+  function renderUsage() {
+    clearTimeout(usageTimer);
+    usageTimer = setTimeout(function () {
+      if (window.CitadorUsage && $("usageBox")) window.CitadorUsage.render($("usageBox"), { S: S, onExport: backup });
+    }, 60);
+  }
+
   function renderNav() {
+    renderUsage();
     $("cntAll").textContent = Object.keys(S.allItems()).length.toLocaleString("es-ES");
     var cols = S.collections();
     $("colNav").innerHTML = cols.length ? cols.map(function (c) {
@@ -851,6 +860,7 @@
     SY.onState(renderAcctBtn);
     renderAcctBtn();
     S.onChange(function (origin) {
+      renderUsage();
       if (origin !== "remote") return;
       if (state.view === "lib") renderList(); else renderNav();
       if (state.view === "styles") renderStyles();

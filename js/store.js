@@ -251,6 +251,7 @@
       config: doc.config, library: doc.library || null
     };
     if (doc.conversion) data.conversion = doc.conversion;
+    if (doc.docOnly && Object.keys(doc.docOnly).length) data.docOnly = doc.docOnly;
     return '<citador xmlns="' + NS + '" version="' + DOC_VERSION + '"><data>' + xmlEsc(JSON.stringify(data)) + "</data></citador>";
   }
 
@@ -306,7 +307,7 @@
       return call(function (cb) { list[list.length - 1].getXmlAsync(cb); }).then(function (xml) {
         var d = fromXml(xml) || {};
         var out = { items: d.items || {}, cites: d.cites || {}, config: d.config || null, library: d.library || null,
-          bibliography: d.bibliography || [], linked: d.linked !== false, version: d.version || 2, conversion: d.conversion || null };
+          bibliography: d.bibliography || [], linked: d.linked !== false, version: d.version || 2, conversion: d.conversion || null, docOnly: d.docOnly || {} };
         out.migrated = migrateDoc(out);
         return out;
       });

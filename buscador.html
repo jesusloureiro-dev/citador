@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buscador de referencias · Citador</title>
+<script>
+// Abierto desde el Citador en Word (ventana de Office): hace falta Office.js para hablar con el panel
+if (/[?&]citador=1\b/.test(location.search) && !window.opener) document.write('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"><\/script>');
+</script>
+<script src="js/bridge.js"></script>
+<style>
+:root{
+  --bg:#f6f5f2;--panel:#fff;--ink:#1d1d1b;--muted:#6b6a65;--line:#e2e0da;--accent:#1f5f8b;--accent-ink:#fff;
+  --ok:#2e7d4f;--ok-bg:#e3f2e8;--prob:#8a6d00;--prob-bg:#fbf1c7;--rev:#b4541a;--rev-bg:#fde6d6;--no:#9b2c2c;--no-bg:#f8dcdc;
+  --val:#1f5f8b;--val-bg:#dceaf5;--mark:#fff3a8;--shadow:0 6px 30px rgba(0,0,0,.12);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#171716;--panel:#222220;--ink:#ecebe7;--muted:#a3a19a;--line:#3a3935;--accent:#5aa3d6;--accent-ink:#0e1a24;
+  --ok:#7fd1a0;--ok-bg:#1f3a2a;--prob:#e8c95a;--prob-bg:#3b3316;--rev:#f0a070;--rev-bg:#432a1a;--no:#f08a8a;--no-bg:#432020;
+  --val:#8cc4ec;--val-bg:#1c3446;--mark:#5a4f10;--shadow:0 6px 30px rgba(0,0,0,.5);
+}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:18px 24px 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;font-weight:650}
+header .tag{font-size:12px;color:var(--muted)}
+main{padding:8px 24px 40px;max-width:1300px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0}
+h2{font-size:15px;margin:0 0 10px;font-weight:650}
+textarea,input[type=text],input[type=search],input[type=email],select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%}
+textarea{min-height:170px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+button{font:inherit;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.danger{color:var(--no)}
+button:disabled{opacity:.5;cursor:default}
+button.link{border:none;background:none;color:var(--accent);padding:2px 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.row.end{justify-content:flex-end}
+.grow{flex:1}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.hint{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+details.opts{margin-top:10px}
+details.opts summary{cursor:pointer;color:var(--muted);font-size:13px}
+.optgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
+.optgrid label{font-size:12.5px;color:var(--muted);display:block}
+/* progreso */
+#progress{display:none}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0}
+.bar>div{height:100%;width:0;background:var(--accent);transition:width .3s}
+#log{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted);max-height:130px;overflow:auto;border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}
+#log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 0.9s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* resultados */
+#results{display:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+button.chip{cursor:pointer}
+button.chip.on{outline:2px solid var(--accent);outline-offset:1px}
+.s-exacta{background:var(--ok-bg);color:var(--ok)}
+.s-probable{background:var(--prob-bg);color:var(--prob)}
+.s-revisar{background:var(--rev-bg);color:var(--rev)}
+.s-noencontrada{background:var(--no-bg);color:var(--no)}
+.s-pendiente{background:var(--line);color:var(--muted)}
+.s-validada{background:var(--val-bg);color:var(--val)}
+.s-excluida{background:var(--line);color:var(--muted);text-decoration:line-through}
+.s-all{background:var(--bg);color:var(--ink);border-color:var(--line)}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:6px 8px}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+tr.ref{cursor:pointer}
+tr.ref:hover td{background:var(--bg)}
+td.sel{width:28px}
+tr.discarded td.orig,tr.discarded td.found,tr.discarded td.num{opacity:.45;text-decoration:line-through}
+td.num{width:36px;color:var(--muted);font-variant-numeric:tabular-nums}
+td.orig,td.found{width:40%;font-size:12.5px}
+td.found .src{font-size:11px;color:var(--muted)}
+td.st{width:150px}
+.warn{color:var(--no);font-weight:600;font-size:12px}
+.diffcount{font-size:11.5px;color:var(--rev);margin-top:3px}
+.validmark{color:var(--val);font-weight:700}
+/* panel de revisión */
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:10}
+#panel{position:fixed;top:0;right:0;bottom:0;width:min(980px,100%);background:var(--panel);box-shadow:var(--shadow);z-index:11;display:none;flex-direction:column}
+#panel .phead{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line)}
+#panel .phead h2{margin:0}
+#panel .pbody{flex:1;overflow:auto;padding:14px 18px 20px}
+#panel .pfoot{border-top:1px solid var(--line);padding:10px 18px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.orig-box{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
+.parsed{font-size:12px;color:var(--muted);margin-top:6px}
+.parsed b{color:var(--ink);font-weight:600}
+.sec{margin-top:16px}
+.sec h3{font-size:13px;margin:0 0 8px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.cand{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:8px}
+.cand.chosen{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.cand .ref-text{font-size:13px}
+.cand .meta{font-size:11.5px;color:var(--muted);margin-top:4px;display:flex;gap:8px;flex-wrap:wrap}
+.cand .meta a{color:var(--accent)}
+.checks{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.ck{font-size:11px;border-radius:5px;padding:1px 6px;background:var(--bg);border:1px solid var(--line)}
+.ck.y{color:var(--ok);border-color:var(--ok)}
+.ck.n{color:var(--no);border-color:var(--no)}
+.score{font-size:18px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.score small{display:block;font-size:10.5px;font-weight:500;color:var(--muted)}
+.diffs{border-left:3px solid var(--rev);background:var(--rev-bg);padding:8px 12px;border-radius:0 8px 8px 0;font-size:12.5px}
+.diffs ul{margin:4px 0 0;padding-left:18px}
+.retract{border-left:3px solid var(--no);background:var(--no-bg);color:var(--no);padding:8px 12px;border-radius:0 8px 8px 0;font-size:12.5px;font-weight:600;margin-bottom:8px}
+.form{display:grid;grid-template-columns:repeat(6,1fr);gap:8px 10px}
+.form label{font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.form .c6{grid-column:span 6}.form .c4{grid-column:span 4}.form .c3{grid-column:span 3}.form .c2{grid-column:span 2}.form .c1{grid-column:span 1}
+.form textarea{min-height:70px;font-family:inherit;font-size:13px}
+.aubox .lbl{font-size:11.5px;color:var(--muted)}
+.aurow{display:flex;gap:6px;align-items:center;margin-top:5px}
+.aurow select{width:auto;flex:0 0 auto}
+.aurow input{flex:1;min-width:0}
+.aurow input.wide{flex:2}
+.preview{margin-top:8px;font-size:13px;background:var(--bg);padding:8px 10px;border-radius:7px;border:1px dashed var(--line)}
+@media (max-width:720px){.form .c4,.form .c3,.form .c2,.form .c1{grid-column:span 6} td.orig{display:none} main,header{padding-left:12px;padding-right:12px}}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:13px;z-index:20;display:none}
+.banner{background:var(--val-bg);color:var(--val);padding:10px 14px;border-radius:8px;font-weight:600;margin-bottom:6px}
+kbd{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;background:var(--bg)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Buscador de referencias</h1>
+  <span class="tag" id="hdrTag">PubMed + Crossref · cada referencia la valida una persona antes de pasar al Citador</span>
+</header>
+<main>
+
+<section class="card" id="inputCard">
+  <h2 id="inputTitle">1 · Pega la lista de referencias del manuscrito</h2>
+  <textarea id="refsIn" spellcheck="false" placeholder="1. McMurray JJV, Solomon SD, Inzucchi SE, et al. Dapagliflozin in patients with heart failure and reduced ejection fraction. N Engl J Med. 2019;381(21):1995-2008.
+2. Zinman B, Wanner C, Lachin JM, et al. Empagliflozin, cardiovascular outcomes, and mortality in type 2 diabetes. N Engl J Med. 2015;373:2117-28.
+…"></textarea>
+  <p class="hint">Vale cualquier estilo (Vancouver, AMA, APA…), numerada o no, con o sin DOI. Solo se envía a Internet la lista de referencias; el manuscrito no.</p>
+  <details class="opts">
+    <summary>Opciones de conexión (opcional, acelera la búsqueda)</summary>
+    <div class="optgrid">
+      <label>Correo de contacto (Crossref y NCBI lo piden para darte prioridad)<input type="email" id="optEmail" placeholder="nombre@empresa.com"></label>
+      <label>Clave de API de NCBI (gratuita; pasa de 3 a 10 consultas por segundo)<input type="text" id="optKey" placeholder="opcional"></label>
+    </div>
+  </details>
+  <div class="row">
+    <button class="primary" id="btnSearch">Buscar referencias</button>
+    <button id="btnExample">Cargar ejemplo</button>
+    <span class="grow"></span>
+    <label class="small muted">Retomar una sesión guardada <input type="file" id="fileSession" accept=".json"></label>
+  </div>
+  <div id="splitInfo" class="hint"></div>
+</section>
+
+<section class="card" id="progress">
+  <h2><span class="spinner" id="spin"></span><span id="progTitle">Buscando referencias…</span></h2>
+  <p class="hint" id="progMsg">Esto puede tardar uno o dos minutos: cada referencia se busca en PubMed y en Crossref y se compara campo a campo con lo que dice el manuscrito. Puedes seguir con otras cosas; el título de la pestaña indica el avance.</p>
+  <div class="bar"><div id="barFill"></div></div>
+  <div class="row"><span id="progCount" class="small"></span><span class="grow"></span><button id="btnCancel">Detener</button></div>
+  <div id="log"></div>
+</section>
+
+<section class="card" id="results">
+  <div id="doneBanner"></div>
+  <h2>2 · Revisa y valida</h2>
+  <div class="chips" id="filters"></div>
+  <div class="row">
+    <button id="btnValidateExact">Validar todas las «Exactas» sin diferencias</button>
+    <span class="grow"></span>
+    <button id="btnSaveSession">Guardar sesión</button>
+  </div>
+  <div class="row" id="selBar" style="display:none;background:var(--val-bg);padding:8px 10px;border-radius:8px">
+    <b id="selCount" class="small"></b>
+    <button class="danger" id="selDiscard">Descartar seleccionadas</button>
+    <button id="selRestore">Recuperar</button>
+    <button id="selValidate">Validar seleccionadas</button>
+    <span class="grow"></span><button class="link" id="selNone">Quitar selección</button>
+  </div>
+  <table>
+    <thead><tr><th><input type="checkbox" id="selAll" title="Seleccionar todas las visibles"></th><th>Nº</th><th>En el manuscrito</th><th>Encontrada</th><th>Estado</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <p class="hint">Haz clic en una referencia para revisarla. Marca las casillas para descartar o validar varias a la vez; las descartadas no se exportan. En el panel: <kbd>Ctrl</kbd>+<kbd>Intro</kbd> valida y pasa a la siguiente; <kbd>Esc</kbd> cierra.</p>
+</section>
+
+<section class="card" id="exportCard" style="display:none">
+  <h2 id="exportTitle">3 · Exportar las validadas</h2>
+  <div class="row">
+    <label class="grow small muted">Nombre de la biblioteca<input type="text" id="libName" value="Referencias del manuscrito"></label>
+  </div>
+  <div id="toCitador" style="display:none">
+    <div class="row">
+      <button class="primary" id="btnSend">Enviar al Citador</button>
+      <label class="small"><input type="checkbox" id="optPersonal"> Guardar también en mi biblioteca personal</label>
+    </div>
+    <p class="hint">Las validadas entran en la biblioteca de este documento (viaja dentro del .docx) y el Citador cambia todas las citas y la bibliografía. Puedes revertirlo desde el panel.</p>
+  </div>
+  <div class="row">
+    <button class="primary" id="btnCitador">Biblioteca del Citador (.citador)</button>
+    <button id="btnReport">Informe de diferencias (Excel/CSV)</button>
+  </div>
+  <p class="hint" id="exportInfo"></p>
+</section>
+
+</main>
+
+<div id="overlay"></div>
+<aside id="panel" aria-label="Revisión de la referencia">
+  <div class="phead">
+    <button class="link" id="pPrev" title="Anterior">◀</button>
+    <h2 id="pTitle"></h2>
+    <span id="pState"></span>
+    <button class="link" id="pNext" title="Siguiente">▶</button>
+    <span class="grow"></span>
+    <button class="link" id="pClose">Cerrar ✕</button>
+  </div>
+  <div class="pbody" id="pBody"></div>
+  <div class="pfoot">
+    <button class="danger" id="pExclude">Descartar esta referencia</button>
+    <span class="grow"></span>
+    <button id="pUnvalidate">Quitar validación</button>
+    <button id="pValidate">Validar</button>
+    <button class="primary" id="pValidateNext">Validar y siguiente</button>
+  </div>
+</aside>
+<div class="toast" id="toast"></div>
+<datalist id="orgList">
+  <option value="Agencia Española de Medicamentos y Productos Sanitarios"><option value="European Medicines Agency"><option value="U.S. Food and Drug Administration">
+  <option value="World Health Organization"><option value="Organización Mundial de la Salud"><option value="National Institute for Health and Care Excellence">
+  <option value="Ministerio de Sanidad"><option value="European Society of Cardiology"><option value="American Diabetes Association">
+</datalist>
+
+<script>
+"use strict";
+/* =========================================================================
+ * Utilidades
+ * ========================================================================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const norm = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const clone = o => JSON.parse(JSON.stringify(o));
+// Vista previa de cada referencia en formato Vancouver. El estilo del documento lo pone el Citador.
+const FMT = {authors:"van6", access:"van"};
+
+/* srb-id/1 (arquitectura común §3.1, congelado) */
+function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193);}return (h>>>0).toString(36).toUpperCase().padStart(7,"0");}
+const cleanDoi = d => String(d||"").toLowerCase().replace(/^\s*(doi:\s*)?(https?:\/\/(dx\.)?doi\.org\/)?/,"").trim();
+const recKey = (t,c,d) => cleanDoi(d) ? "doi:"+cleanDoi(d) : "t:"+norm(t).replace(/[^a-z0-9]+/g," ").trim()+"|"+norm(c).replace(/\s+/g,"");
+const recId = (t,c,d) => "R"+fnv(recKey(t,c,d));
+
+const MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12,
+  ene:1,abr:4,ago:8,dic:12,spring:3,summer:6,fall:9,autumn:9,winter:12};
+const STOP = new Set("a an the of in on for and or to with without by from at as is are was were be vs versus its their this that these those into than after before during between among de la el los las en y del con por para un una".split(" "));
+
+/* =========================================================================
+ * 1. Separar la lista en referencias
+ * ========================================================================= */
+function splitRefs(text){
+  const lines = text.replace(/\r/g,"").replace(/ /g," ").split("\n").map(l => l.trim());
+  const numRe = /^(?:\[(\d{1,4})\]|\((\d{1,4})\)|(\d{1,4})[.)](?=\s|[A-ZÀ-Ý])|(\d{1,3})\s(?=[A-ZÀ-Ý]))\s*/;
+  const nonEmpty = lines.filter(Boolean);
+  const looksNumbered = nonEmpty.filter(l => numRe.test(l)).length >= Math.max(2, nonEmpty.length * 0.3);
+  let refs = [];
+  if (looksNumbered){
+    let cur = null;
+    for (const l of lines){
+      if (!l) continue;
+      const m = l.match(numRe);
+      const n = m ? +(m[1]||m[2]||m[3]||m[4]) : null;
+      // Una línea numerada abre referencia nueva solo si sigue la numeración (evita «2019 Nov…» o listas internas)
+      if (m && (!cur || cur.n == null || n === cur.n + 1)){ if (cur) refs.push(cur); cur = {n, text:l.slice(m[0].length)}; }
+      else if (cur) cur.text += " " + l;
+      else cur = {n:null, text:l};
+    }
+    if (cur) refs.push(cur);
+  } else if (/\n\s*\n/.test(text.trim())){
+    refs = text.trim().split(/\n\s*\n/).map(b => ({n:null, text:b.replace(/\s*\n\s*/g," ").trim()}));
+  } else {
+    refs = nonEmpty.map(l => ({n:null, text:l}));
+  }
+  refs = refs.filter(r => r.text.replace(/\W/g,"").length > 8);
+  refs.forEach((r,i) => { if (r.n == null) r.n = i + 1; r.text = r.text.replace(/\s+/g," ").trim(); });
+  return refs;
+}
+
+/* =========================================================================
+ * 2. Leer los campos de cada referencia
+ * ========================================================================= */
+function isInitials(t){ return /^[A-Z]{1,4}$/.test(t) || /^([A-Z]\.){1,4}$/.test(t) || /^[A-Z]\.?-[A-Z]\.?$/.test(t); }
+function firstAuthorSurname(a){
+  if (!a) return "";
+  if (/\b(group|society|association|organi[sz]ation|committee|consortium|institute|national|college|agency|foundation|council|academy|sociedad|grupo|asociación|ministerio|instituto|agencia)\b/i.test(a) && !/,\s*[A-Z]/.test(a.split(/\b(?:group|society|association|organi[sz]ation|committee|institute)\b/i)[0] || "")) return a.split(/;|,/)[0].trim();
+  let first = a.trim().split(/;|&|,| and | y /)[0].trim();
+  const toks = first.split(/\s+/);
+  if (toks.length > 1 && isInitials(toks[toks.length-1])) toks.pop();
+  return toks.join(" ").replace(/[.,]$/,"");
+}
+function looksLikeAuthors(s){
+  if (!s) return false;
+  if (/\bet al\b/i.test(s)) return true;
+  // «Apellido AB, Apellido C» o «Apellido, A. B.»
+  if (/^[A-ZÀ-Ý][\p{L}'’\- ]+ [A-Z]{1,4}(,|$)/u.test(s)) return true;
+  if (/^[A-ZÀ-Ý][\p{L}'’\- ]+, ([A-Z]\.\s?)+/u.test(s)) return true;
+  if (/\b(group|society|association|organization|organisation|committee|consortium|investigators|institute|national|college|agency|foundation|federation|council|academy|world|sociedad|grupo|asociación|ministerio|instituto|agencia)\b/i.test(s) && s.length < 120 && !/:/.test(s)) return true;
+  return false;
+}
+function splitSentences(s){
+  return s.split(/(?<=[.?!])\s+(?=[\p{Lu}0-9"“'(\[¿¡])/u).map(x => x.trim()).filter(Boolean);
+}
+function stripEnd(s){ return String(s||"").replace(/[\s.,;:]+$/,"").trim(); }
+
+function parseRef(raw){
+  const s = raw.replace(/\s+/g," ").trim();
+  const f = {raw:s};
+  const doi = s.match(/\b(10\.\d{4,9}\/[^\s"<>]+)/i);
+  if (doi) f.doi = doi[1].replace(/[.,;)\]]+$/,"");
+  const pmid = s.match(/\bPMID:?\s*(\d{5,9})/i); if (pmid) f.pmid = pmid[1];
+  const cited = s.match(/\[(?:cited|consultado|accessed|citado)\s+([^\]]+)\]/i) || s.match(/\b(?:Accessed|Consultado(?: el)?|Último acceso:?)\s+([^.;\]]*\d{4})/i);
+  if (cited){ const d = parseLooseDate(cited[1]); if (d) f.accessed = d; }
+  const url = s.match(/https?:\/\/\S+/i);
+  if (url && !/doi\.org/i.test(url[0])) f.url = url[0].replace(/[.,;)\]]+$/,"");
+  let core = s
+    .replace(/\s*(?:doi:?\s*|https?:\/\/(?:dx\.)?doi\.org\/)10\.\S+/ig,"")
+    .replace(/\s*\bPMID:?\s*\d+\.?/ig,"").replace(/\s*\bPMCID:?\s*PMC\d+\.?/ig,"")
+    .replace(/\s*\[Internet\]/ig,"")
+    .replace(/\s*(?:(?:Available (?:from|at)|Disponible en):?\s*)?https?:\/\/\S+/ig,"")
+    .replace(/\s*\[(?:cited|consultado|accessed|citado)[^\]]*\]\.?/ig,"")
+    .replace(/\s*\b(?:Accessed|Consultado(?: el)?|Último acceso:?)\s+[^.;\]]*\d{4}\.?/ig,"")
+    .replace(/\s*\(?\b(?:Epub|Published online)\b[^.;)]*\)?\.?/ig,"")
+    .replace(/\bet al\.,/ig,"et al,")
+    .trim();
+  f.core = core;
+
+  const apaY = core.match(/\((\d{4})[a-z]?(?:,[^)]*)?\)\.?/);
+  if (apaY && apaY.index > 2 && apaY.index < core.length * 0.6){
+    f.style = "apa";
+    f.year = apaY[1];
+    f.authors = stripEnd(core.slice(0, apaY.index));
+    const after = core.slice(apaY.index + apaY[0].length).trim();
+    const segs = splitSentences(after);
+    f.title = stripEnd(segs[0] || "");
+    const rest = segs.slice(1).join(" ");
+    const jm = rest.match(/^(.+?),\s*(\d+[A-Za-z]?)\s*(?:\(([^)]+)\))?\s*(?:,\s*([A-Za-z]{0,2}\d+[A-Za-z]?)(?:\s*[-–—]\s*([A-Za-z]{0,2}\d+[A-Za-z]?))?)?/);
+    if (jm){ f.journal = stripEnd(jm[1]); f.volume = jm[2]; f.issue = jm[3]; f.firstPage = jm[4]; f.lastPage = jm[5]; }
+    else if (rest) f.journal = stripEnd(rest);
+  } else {
+    f.style = "vancouver";
+    const vm = core.match(/\b((?:19|20)\d{2})(?:\s+[A-Z][a-z]{2,8}\.?(?:[\s\-–\/]+[A-Z]?[a-z]{0,8}\.?)?(?:\s+\d{1,2})?)?\s*;\s*(\d+[A-Za-z]?)?\s*(?:\(([^)]*)\))?\s*(?::\s*([A-Za-z]{0,2}\d+[A-Za-z]?)(?:\s*[-–—]\s*([A-Za-z]{0,2}\d+[A-Za-z]?))?)?/);
+    let head = core;
+    if (vm){
+      f.year = vm[1]; f.volume = vm[2]; f.issue = vm[3]; f.firstPage = vm[4]; f.lastPage = vm[5];
+      head = core.slice(0, vm.index);
+    } else {
+      const ys = core.match(/\b(19|20)\d{2}\b/g); if (ys) f.year = ys[ys.length-1];
+      const ym = f.year ? core.lastIndexOf(f.year) : -1;
+      if (ym > 0) head = core.slice(0, ym);
+    }
+    const segs = splitSentences(head).map(stripEnd).filter(Boolean);
+    if (segs.length >= 3){
+      if (looksLikeAuthors(segs[0])){ f.authors = segs[0]; f.journal = segs[segs.length-1]; f.title = segs.slice(1,-1).join(". "); }
+      else { f.title = segs[0]; f.journal = segs[segs.length-1]; }
+    } else if (segs.length === 2){
+      if (looksLikeAuthors(segs[0])){ f.authors = segs[0]; f.title = segs[1]; }
+      else { f.title = segs[0]; f.journal = segs[1]; }
+    } else if (segs.length === 1){
+      f.title = segs[0];
+    }
+  }
+  if (f.firstPage && f.lastPage) f.lastPage = expandPage(f.firstPage, f.lastPage);
+  f.firstAuthor = firstAuthorSurname(f.authors);
+  if (!SMPC_RE.test(s) && GUIDE_RE.test(f.title || s)) f.kind = "guideline";
+  if (SMPC_RE.test(s)){ f.kind = "smpc"; const ag = AGENCIES.find(a => a.re.test(s)); if (ag) f.agency = ag.key; }
+  return f;
+}
+
+/* Fecha suelta: «2025 Mar 1», «March 1, 2025», «1 March 2025», «2025-03-01», «01/03/2025» → [a, m, d] */
+function parseLooseDate(t){
+  t = String(t || "").replace(/[.,]/g," ").replace(/\s+/g," ").trim();
+  let m;
+  if ((m = t.match(/\b((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})\b/))) return [+m[1], +m[2], +m[3]];
+  if ((m = t.match(/\b(\d{1,2})\/(\d{1,2})\/((?:19|20)\d{2})\b/))) return [+m[3], +m[2], +m[1]];
+  const mon = w => MONTHS[norm(w).slice(0,3)];
+  if ((m = t.match(/\b((?:19|20)\d{2}) ([A-Za-zé]+)(?: (\d{1,2}))?\b/)) && mon(m[2])) return [+m[1], mon(m[2])].concat(m[3] ? [+m[3]] : []);
+  if ((m = t.match(/\b([A-Za-zé]+) (\d{1,2}) ((?:19|20)\d{2})\b/)) && mon(m[1])) return [+m[3], mon(m[1]), +m[2]];
+  if ((m = t.match(/\b(\d{1,2})(?: de)? ([A-Za-zé]+)(?: de)? ((?:19|20)\d{2})\b/)) && mon(m[2])) return [+m[3], mon(m[2]), +m[1]];
+  return null;
+}
+const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const MON_EN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function accessedParts(it){ const a = it && it.accessed && it.accessed["date-parts"] && it.accessed["date-parts"][0]; return a && a[0] ? a : null; }
+function accessedISO(it){ const a = accessedParts(it); if (!a || !a[1] || !a[2]) return ""; return `${a[0]}-${String(a[1]).padStart(2,"0")}-${String(a[2]).padStart(2,"0")}`; }
+
+/* Agencias reguladoras para fichas técnicas */
+const AGENCIES = [
+  {key:"AEMPS", re:/\bAEMPS\b|Agencia Espa[ñn]ola de Medicamentos|\bCIMA\b/i, name:"Agencia Española de Medicamentos y Productos Sanitarios", publisher:"AEMPS", place:"Madrid"},
+  {key:"EMA", re:/\bEMA\b|European Medicines Agency|\bEPAR\b/i, name:"European Medicines Agency", publisher:"EMA", place:"Amsterdam"},
+  {key:"FDA", re:/\bFDA\b|Food and Drug Administration/i, name:"U.S. Food and Drug Administration", publisher:"FDA", place:"Silver Spring (MD)"}
+];
+const SMPC_RE = /ficha t[ée]cnica|summary of product characteristics|\bSm?PC\b|prescribing information|package insert|prospecto|\bEPAR\b/i;
+const GUIDE_RE = /\bguidelines?\b|gu[ií]as? (?:de pr[aá]ctica )?cl[ií]nicas?|\bguidance\b|consensus statement|documento de consenso|position statement|\brecommendations? for\b|recomendaciones (?:de|para)/i;
+const ORG_RE = /\b(group|society|association|organi[sz]ation|committee|consortium|investigators|institute|national|college|agency|administration|foundation|federation|council|academy|network|collaboration|working party|task force|ministry|department|sociedad|grupo|asociaci[oó]n|ministerio|instituto|agencia|fundaci[oó]n|federaci[oó]n|consejo|academia|colegio|red|comit[eé]|consorcio)\b/i;
+
+function expandPage(a, b){
+  if (!a || !b) return b;
+  const ma = String(a).match(/^([A-Za-z]*)(\d+)/), mb = String(b).match(/^([A-Za-z]*)(\d+)/);
+  if (!ma || !mb) return b;
+  if (mb[2].length < ma[2].length) return ma[1] + ma[2].slice(0, ma[2].length - mb[2].length) + mb[2];
+  return b;
+}
+function firstPageOf(p){ return String(p||"").split(/[-–—]/)[0].trim(); }
+function normPage(p){ return String(p||"").toLowerCase().replace(/^[a-z]+(?=\d)/,"").replace(/^0+/,""); }
+
+/* =========================================================================
+ * 3. Conexión con PubMed y Crossref (con cola para respetar los límites)
+ * ========================================================================= */
+let STOPPED = false;
+function makeThrottle(){ let last = 0, chain = Promise.resolve();
+  const t = fn => { const p = chain.then(async () => { const wait = Math.max(0, last + t.gap - Date.now()); if (wait) await sleep(wait); last = Date.now(); });
+    chain = p.catch(()=>{}); return p.then(fn); };
+  t.gap = 350; return t; }
+const ncbiQ = makeThrottle(), crQ = makeThrottle(); crQ.gap = 120;
+
+async function getText(url, queue, label){
+  for (let attempt = 0; attempt < 4; attempt++){
+    if (STOPPED) throw new Error("detenido");
+    const res = await queue(async () => {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 25000);
+      try { return await fetch(url, {signal:ctl.signal}); } finally { clearTimeout(to); }
+    }).catch(e => ({ok:false, status:0, err:e}));
+    if (res.ok) return await res.text();
+    if (res.status === 404) return null;
+    if (res.status === 429 || res.status >= 500 || res.status === 0){ log(`${label}: reintento (${res.status || "sin respuesta"})`); await sleep(800 * (attempt + 1)); continue; }
+    throw new Error(`${label}: error ${res.status}`);
+  }
+  throw new Error(`${label}: sin respuesta tras varios intentos. ¿Hay conexión a Internet?`);
+}
+async function getJSON(url, q, label){ const t = await getText(url, q, label); return t == null ? null : JSON.parse(t); }
+
+const EU = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
+function ncbiParams(){ const p = ["tool=srb-buscador-referencias"]; const e = $("optEmail").value.trim(), k = $("optKey").value.trim();
+  if (e) p.push("email=" + encodeURIComponent(e)); if (k) p.push("api_key=" + encodeURIComponent(k)); return p.join("&"); }
+function crParams(){ const e = $("optEmail").value.trim(); return e ? "&mailto=" + encodeURIComponent(e) : ""; }
+
+async function pubmedSearch(term, max = 5){
+  log(`PubMed · ${term}`);
+  const j = await getJSON(`${EU}esearch.fcgi?db=pubmed&retmode=json&retmax=${max}&term=${encodeURIComponent(term)}&${ncbiParams()}`, ncbiQ, "PubMed");
+  return (j && j.esearchresult && j.esearchresult.idlist) || [];
+}
+async function pubmedFetch(pmids){
+  if (!pmids.length) return [];
+  const xml = await getText(`${EU}efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(",")}&${ncbiParams()}`, ncbiQ, "PubMed");
+  if (!xml) return [];
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  return [...doc.querySelectorAll("PubmedArticle")].map(pubmedToItem);
+}
+const txt = (el, sel) => { const e = el && el.querySelector(sel); return e ? e.textContent.trim() : ""; };
+function pubmedToItem(a){
+  const art = a.querySelector("MedlineCitation > Article");
+  const it = {source:"pubmed", type:"article-journal"};
+  it.PMID = txt(a, "MedlineCitation > PMID");
+  it.title = txt(art, "ArticleTitle").replace(/\.$/,"") || txt(art, "VernacularTitle");
+  it["container-title"] = txt(art, "Journal > Title");
+  it["container-title-short"] = txt(a, "MedlineJournalInfo > MedlineTA") || txt(art, "Journal > ISOAbbreviation");
+  it.ISSN = txt(art, "Journal > ISSN");
+  it.volume = txt(art, "JournalIssue > Volume");
+  it.issue = txt(art, "JournalIssue > Issue");
+  let pg = txt(art, "Pagination > MedlinePgn") || txt(art, "Pagination > StartPage");
+  if (pg){ const [p1, p2] = pg.split(/[-–]/); pg = p2 ? p1 + "-" + expandPage(p1, p2) : p1; }
+  if (!pg){ const el = [...art.querySelectorAll("ELocationID")].find(e => e.getAttribute("EIdType") === "pii"); if (el) pg = el.textContent.trim(); }
+  it.page = pg;
+  const pd = art.querySelector("JournalIssue > PubDate");
+  let y = txt(pd, "Year"), m = txt(pd, "Month"), d = txt(pd, "Day");
+  if (!y){ const md = txt(pd, "MedlineDate"); const mm = md.match(/(\d{4})(?:\s+([A-Za-z]{3}))?/); if (mm){ y = mm[1]; m = mm[2] || ""; } }
+  if (!y){ const ad = a.querySelector("ArticleDate"); y = txt(ad, "Year"); m = txt(ad, "Month"); d = txt(ad, "Day"); }
+  const mn = /^\d+$/.test(m) ? +m : MONTHS[norm(m).slice(0,3)] || null;
+  it.issued = {"date-parts":[[+y].concat(mn ? [mn] : [], mn && d ? [+d] : [])]};
+  it.author = [...art.querySelectorAll("AuthorList > Author")].map(au => {
+    const coll = txt(au, "CollectiveName"); if (coll) return {literal:coll};
+    return {family:txt(au, "LastName"), given:txt(au, "ForeName") || txt(au, "Initials")};
+  }).filter(n => n.literal || n.family);
+  const ids = [...a.querySelectorAll("PubmedData > ArticleIdList > ArticleId")];
+  const doi = ids.find(e => e.getAttribute("IdType") === "doi") || [...art.querySelectorAll("ELocationID")].find(e => e.getAttribute("EIdType") === "doi");
+  if (doi) it.DOI = doi.textContent.trim();
+  const pmc = ids.find(e => e.getAttribute("IdType") === "pmc"); if (pmc) it.PMCID = pmc.textContent.trim();
+  it.pubtypes = [...art.querySelectorAll("PublicationTypeList > PublicationType")].map(e => e.textContent.trim());
+  it.language = txt(art, "Language");
+  const retr = [...a.querySelectorAll("CommentsCorrections")].find(c => c.getAttribute("RefType") === "RetractionIn");
+  if (it.pubtypes.includes("Retracted Publication") || retr){ it.retracted = true; it.retractionNote = retr ? txt(retr, "RefSource") : "Marcado en PubMed como «Retracted Publication»"; }
+  const eoc = [...a.querySelectorAll("CommentsCorrections")].find(c => c.getAttribute("RefType") === "ExpressionOfConcernIn");
+  if (eoc) it.concern = txt(eoc, "RefSource");
+  if (it.pubtypes.some(p => /Practice Guideline|^Guideline$|Consensus Development Conference/.test(p))){ it.guideline = true; it.type = "guideline"; }
+  return it;
+}
+
+const CR_TYPES = {"journal-article":"article-journal","book":"book","monograph":"book","edited-book":"book","reference-book":"book","book-chapter":"chapter","book-section":"chapter","book-part":"chapter","reference-entry":"entry-encyclopedia","proceedings-article":"paper-conference","report":"report","report-component":"report","posted-content":"article","dissertation":"thesis","standard":"standard","dataset":"dataset","peer-review":"article","other":"document","component":"document"};
+function crossrefToItem(w){
+  const it = {source:"crossref", type: CR_TYPES[w.type] || "document"};
+  it.DOI = w.DOI;
+  it.title = (w.title || [])[0] || "";
+  if (w.subtitle && w.subtitle[0] && !it.title.includes(w.subtitle[0])) it.title += ": " + w.subtitle[0];
+  it.title = it.title.replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim();
+  it["container-title"] = (w["container-title"] || [])[0] || "";
+  it["container-title-short"] = (w["short-container-title"] || [])[0] || "";
+  it.volume = w.volume || ""; it.issue = w.issue || ""; it.page = (w.page || "").replace(/[–—]/g,"-");
+  if (!it.page && w["article-number"]) it.page = w["article-number"];
+  const dp = (w["published-print"] || w.issued || w["published-online"] || w.created || {})["date-parts"];
+  it.issued = {"date-parts": dp && dp[0] && dp[0][0] ? [dp[0]] : [[]]};
+  it.author = (w.author || []).map(a => a.family ? {family:a.family, given:a.given || ""} : {literal:a.name || ""}).filter(a => a.family || a.literal);
+  if (w.editor) it.editor = w.editor.map(a => a.family ? {family:a.family, given:a.given || ""} : {literal:a.name || ""});
+  if (w.publisher) it.publisher = w.publisher;
+  if (w.ISBN) it.ISBN = w.ISBN[0];
+  if (w.URL) it.URL = w.URL;
+  const upd = (w["updated-by"] || []).concat(w["update-to"] && w.type !== "retraction" ? [] : []);
+  const r = upd.find(u => /retraction|withdrawal/i.test(u.type || ""));
+  if (r){ it.retracted = true; it.retractionNote = `Crossref: ${r.type}${r.DOI ? " (" + r.DOI + ")" : ""}${r.source === "retraction-watch" ? " · Retraction Watch" : ""}`; }
+  const c = upd.find(u => /expression.of.concern/i.test(u.type || ""));
+  if (c) it.concern = `Crossref: ${c.type}`;
+  it.crScore = w.score;
+  return it;
+}
+async function crossrefByDoi(doi){
+  log(`Crossref · DOI ${doi}`);
+  const j = await getJSON(`https://api.crossref.org/works/${encodeURIComponent(doi)}?${crParams().slice(1)}`, crQ, "Crossref");
+  return j && j.message ? crossrefToItem(j.message) : null;
+}
+async function crossrefBiblio(text, rows = 3){
+  const q = text.slice(0, 400);
+  log(`Crossref · ${q.slice(0,80)}…`);
+  const j = await getJSON(`https://api.crossref.org/works?rows=${rows}&query.bibliographic=${encodeURIComponent(q)}${crParams()}`, crQ, "Crossref");
+  return j && j.message && j.message.items ? j.message.items.map(crossrefToItem) : [];
+}
+
+/* =========================================================================
+ * 4. Comparar candidatos con lo que dice el manuscrito
+ * ========================================================================= */
+function words(s){ return norm(s).replace(/<[^>]+>/g," ").replace(/[^a-z0-9]+/g," ").split(" ").filter(w => w && !STOP.has(w)); }
+function titleSim(parsedTitle, raw, candTitle){
+  const c = words(candTitle); if (!c.length) return 0;
+  const cs = new Set(c);
+  let dice = 0;
+  if (parsedTitle){ const p = words(parsedTitle); const ps = new Set(p); let inter = 0; for (const w of ps) if (cs.has(w)) inter++; dice = (2 * inter) / (ps.size + cs.size || 1); }
+  // contención: qué parte del título candidato aparece en la referencia completa (robusto si el título se leyó mal)
+  const rs = new Set(words(raw)); let hit = 0; for (const w of cs) if (rs.has(w)) hit++;
+  const cont = hit / cs.size;
+  return Math.max(dice, cont * (cs.size >= 4 ? 0.97 : 0.8));
+}
+function yearOf(it){ const d = it.issued && it.issued["date-parts"] && it.issued["date-parts"][0]; return d && d[0] ? String(d[0]) : ""; }
+function firstFamily(it){ const a = (it.author || [])[0]; return a ? (a.family || a.literal || "") : ""; }
+
+function compare(p, it){
+  const checks = [];
+  const tSim = titleSim(p.title, p.raw, it.title);
+  checks.push({k:"Título", w:0.4, v:tSim, show: Math.round(tSim*100) + "%"});
+  if (p.firstAuthor){
+    const a = norm(p.firstAuthor), b = norm(firstFamily(it));
+    const ok = !!b && (a === b || a.replace(/[^a-z]/g,"") === b.replace(/[^a-z]/g,"") || (a.length > 4 && (a.includes(b) || b.includes(a))));
+    checks.push({k:"1.er autor", w:0.15, v: ok ? 1 : 0, mine:p.firstAuthor, theirs:firstFamily(it)});
+  }
+  if (p.year){
+    const y = yearOf(it); const d = y ? Math.abs(+y - +p.year) : 9;
+    checks.push({k:"Año", w:0.15, v: d === 0 ? 1 : d === 1 ? 0.5 : 0, mine:p.year, theirs:y});
+  }
+  if (p.volume){
+    const ok = norm(p.volume) === norm(it.volume);
+    checks.push({k:"Volumen", w:0.15, v: ok ? 1 : 0, mine:p.volume, theirs:it.volume || "—"});
+  }
+  if (p.firstPage){
+    const ok = normPage(p.firstPage) === normPage(firstPageOf(it.page));
+    checks.push({k:"Página", w:0.15, v: ok ? 1 : 0, mine:p.firstPage, theirs:firstPageOf(it.page) || "—"});
+  }
+  let idMatch = false;
+  if (p.doi && it.DOI){ const ok = cleanDoi(p.doi) === cleanDoi(it.DOI); idMatch = idMatch || ok; checks.push({k:"DOI", w:0, v: ok ? 1 : 0, mine:p.doi, theirs:it.DOI}); }
+  if (p.pmid && it.PMID){ const ok = p.pmid === it.PMID; idMatch = idMatch || ok; checks.push({k:"PMID", w:0, v: ok ? 1 : 0, mine:p.pmid, theirs:it.PMID}); }
+  const wsum = checks.reduce((s,c) => s + c.w, 0) || 1;
+  let score = checks.reduce((s,c) => s + c.w * c.v, 0) / wsum;
+  // Con pocos datos (solo título) la puntuación no puede ser alta: falta con qué comprobarla
+  if (wsum <= 0.4) score = Math.min(score, 0.8);
+  if (idMatch && tSim >= 0.5) score = Math.max(score, 0.97);
+  return {score, checks, idMatch, tSim};
+}
+
+function decideState(rec){
+  const c = rec.candidates;
+  if (!c.length) return "noencontrada";
+  const best = c[0], second = c[1];
+  if (best.cmp.idMatch && best.cmp.tSim >= 0.5) return "exacta";
+  if (best.cmp.score >= 0.9 && best.cmp.tSim >= 0.8 && !(second && second.cmp.score >= best.cmp.score - 0.03 && second.DOI !== best.DOI)) return "exacta";
+  if (best.cmp.score >= 0.65 && best.cmp.tSim >= 0.55) return "probable";
+  if (best.cmp.score >= 0.35) return "revisar";
+  return "noencontrada";
+}
+
+/* Diferencias entre el manuscrito y la referencia elegida (control de calidad de la bibliografía) */
+function diffsFor(rec){
+  const p = rec.parsed, it = rec.chosen; if (!it) return [];
+  const out = [];
+  const add = (campo, m, s) => out.push({campo, manuscrito:m, fuente:s});
+  if (p.firstAuthor && firstFamily(it) && norm(p.firstAuthor).replace(/[^a-z]/g,"") !== norm(firstFamily(it)).replace(/[^a-z]/g,"")) add("Primer autor", p.firstAuthor, firstFamily(it));
+  if (p.year && yearOf(it) && p.year !== yearOf(it)) add("Año", p.year, yearOf(it));
+  if (p.volume && it.volume && norm(p.volume) !== norm(it.volume)) add("Volumen", p.volume, it.volume);
+  if (p.issue && it.issue && norm(p.issue).replace(/\s/g,"") !== norm(it.issue).replace(/\s/g,"")) add("Número", p.issue, it.issue);
+  if (p.firstPage && it.page){
+    const [f2, l2] = String(it.page).split("-");
+    const mp = p.firstPage + (p.lastPage ? "-" + p.lastPage : ""), sp = it.page;
+    if (normPage(p.firstPage) !== normPage(f2) || (p.lastPage && l2 && normPage(p.lastPage) !== normPage(l2))) add("Páginas", mp, sp);
+  }
+  if (p.doi && it.DOI && cleanDoi(p.doi) !== cleanDoi(it.DOI)) add("DOI", p.doi, it.DOI);
+  if (p.title && it.title){ const s = titleSim(p.title, p.title, it.title); if (s < 0.85) add("Título", p.title, it.title); }
+  return out;
+}
+
+/* =========================================================================
+ * 5. Buscar una referencia
+ * ========================================================================= */
+function titleQuery(title, n = 8){
+  const ws = [...new Set(words(title).filter(w => w.length > 3 && !/^\d+$/.test(w)))];
+  ws.sort((a,b) => b.length - a.length);
+  return ws.slice(0, n).map(w => w + "[ti]").join(" AND ");
+}
+function safeTerm(s){ return String(s).replace(/["()\[\]]/g," ").trim(); }
+
+async function resolveRef(rec, extraText){
+  const p = rec.parsed;
+  const pmids = new Set(); const items = [];
+  const raw = extraText || p.core || p.raw;
+  // a) identificadores escritos en el manuscrito o en la nueva búsqueda
+  const qId = extraText ? extraText.trim() : "";
+  const qDoi = qId.match(/\b(10\.\d{4,9}\/\S+)/), qPmid = qId.match(/^\s*(?:PMID:?\s*)?(\d{5,9})\s*$/i);
+  if (p.pmid && !extraText) pmids.add(p.pmid);
+  if (qPmid) pmids.add(qPmid[1]);
+  const doi = qDoi ? qDoi[1] : (!extraText ? p.doi : null);
+  if (doi){
+    (await pubmedSearch(`"${doi}"[aid]`, 2)).forEach(x => pmids.add(x));
+    const cr = await crossrefByDoi(doi); if (cr) items.push(cr);
+  }
+  // b) cita: volumen + primera página + año (+ primer autor)
+  if (!extraText && !pmids.size && p.volume && p.firstPage){
+    const parts = [`${safeTerm(p.volume)}[vi]`, `${safeTerm(p.firstPage)}[pg]`];
+    if (p.year) parts.push(`${p.year}[dp]`);
+    const au = p.firstAuthor && !/\s/.test(p.firstAuthor) ? `${safeTerm(p.firstAuthor)}[1au]` : "";
+    let ids = await pubmedSearch(parts.concat(au ? [au] : []).join(" AND "));
+    if (!ids.length && au) ids = await pubmedSearch(parts.join(" AND "));
+    if (!ids.length && p.year) ids = await pubmedSearch(parts.slice(0,2).concat(au ? [au] : []).join(" AND "));
+    ids.slice(0,5).forEach(x => pmids.add(x));
+  }
+  // c) título
+  const tq = titleQuery(extraText && !qDoi && !qPmid ? extraText : (p.title || ""));
+  if ((extraText && !qDoi && !qPmid) || (!pmids.size && tq)){
+    if (tq){
+      let ids = await pubmedSearch(tq, 5);
+      if (!ids.length){ const tq2 = titleQuery(extraText || p.title, 5); if (tq2 !== tq) ids = await pubmedSearch(tq2, 5); }
+      ids.forEach(x => pmids.add(x));
+    }
+  }
+  let pm = await pubmedFetch([...pmids].slice(0, 8));
+  items.push(...pm);
+  let scored = items.map(it => Object.assign(it, {cmp: compare(p, it)}));
+  const bestPm = Math.max(0, ...scored.filter(x => x.source === "pubmed").map(x => x.cmp.score));
+  // d) Crossref si PubMed no da una coincidencia clara (guías, libros, revistas fuera de PubMed)
+  if (bestPm < 0.9 && !(doi && items.some(x => x.source === "crossref"))){
+    const cr = await crossrefBiblio(extraText && !qDoi && !qPmid ? extraText : raw, 3);
+    for (const it of cr){ it.cmp = compare(p, it); scored.push(it); }
+    // si Crossref encuentra algo con DOI que no vino de PubMed, se mira si está en PubMed para traer el PMID
+    const top = cr.map(x => x).sort((a,b) => b.cmp.score - a.cmp.score)[0];
+    if (top && top.DOI && top.cmp.score >= 0.6 && !scored.some(x => x.source === "pubmed" && x.DOI && cleanDoi(x.DOI) === cleanDoi(top.DOI))){
+      const ids = await pubmedSearch(`"${top.DOI}"[aid]`, 1);
+      if (ids.length){ const more = await pubmedFetch(ids); more.forEach(it => { it.cmp = compare(p, it); scored.push(it); }); }
+    }
+  }
+  // Fusionar PubMed y Crossref cuando son el mismo DOI
+  const merged = [];
+  for (const it of scored.sort((a,b) => (a.source === "pubmed" ? -1 : 1))){
+    const twin = it.DOI && merged.find(m => m.DOI && cleanDoi(m.DOI) === cleanDoi(it.DOI));
+    const twinPm = it.PMID && merged.find(m => m.PMID === it.PMID);
+    if (twinPm) continue;
+    if (twin){
+      twin.sources = [...new Set((twin.sources || [twin.source]).concat(it.source))];
+      if (it.retracted && !twin.retracted){ twin.retracted = true; twin.retractionNote = it.retractionNote; }
+      if (it.concern && !twin.concern) twin.concern = it.concern;
+      for (const k of ["publisher","URL","page","volume","issue","container-title-short"]) if (!twin[k] && it[k]) twin[k] = it[k];
+      continue;
+    }
+    it.sources = [it.source]; merged.push(it);
+  }
+  merged.forEach(it => it.cmp = compare(p, it));
+  merged.sort((a,b) => b.cmp.score - a.cmp.score);
+  // Si hay un candidato bueno, no se muestra el ruido (candidatos sin relación)
+  const top = merged[0] ? merged[0].cmp.score : 0;
+  return merged.filter((c, i) => i === 0 || top < 0.6 || c.cmp.score >= 0.3).slice(0, 6);
+}
+
+/* =========================================================================
+ * Estado de la sesión
+ * ========================================================================= */
+let REFS = [];        // {n, raw, parsed, candidates[], chosen, state, validated, excluded, manual, error}
+let FILTER = "all";
+let CURRENT = -1;
+
+const STATE_LABEL = {exacta:"Exacta", probable:"Probable", revisar:"Revisar", noencontrada:"No encontrada", pendiente:"Pendiente"};
+
+function log(msg){ const el = $("log"); const d = document.createElement("div"); d.textContent = msg; el.prepend(d); while (el.childNodes.length > 60) el.lastChild.remove(); }
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = "none", 2600); }
+
+$("refsIn").addEventListener("input", () => {
+  const n = splitRefs($("refsIn").value).length;
+  $("splitInfo").textContent = n ? `Se han separado ${n} referencias.` : "";
+});
+
+$("btnExample").onclick = () => {
+  $("refsIn").value =
+`1. McMurray JJV, Solomon SD, Inzucchi SE, et al. Dapagliflozin in patients with heart failure and reduced ejection fraction. N Engl J Med. 2019;381(21):1995-2008.
+2. Zinman B, Wanner C, Lachin JM, et al. Empagliflozin, cardiovascular outcomes, and mortality in type 2 diabetes. N Engl J Med. 2015;373:2117-28.
+3. Williams B, Mancia G, Spiering W, et al. 2018 ESC/ESH Guidelines for the management of arterial hypertension. Eur Heart J. 2018;39(33):3021-104.
+4. Packer M, Anker SD, Butler J, et al. Cardiovascular and renal outcomes with empagliflozin in heart failure. N Engl J Med. 2020;384:1413-24.
+5. Wakefield AJ, Murch SH, Anthony A, et al. Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children. Lancet. 1998;351(9103):637-41.
+6. World Health Organization. Hypertension [Internet]. Geneva: WHO; 2023 [cited 2025 Mar 1]. Available from: https://www.who.int/news-room/fact-sheets/detail/hypertension
+7. Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline for reporting systematic reviews. BMJ. 2021;372:n71. doi:10.1136/bmj.n71`;
+  $("refsIn").dispatchEvent(new Event("input"));
+};
+
+$("btnSearch").onclick = async () => {
+  const list = splitRefs($("refsIn").value);
+  if (!list.length){ toast("Pega primero la lista de referencias"); return; }
+  REFS = list.map(r => ({n:r.n, raw:r.text, parsed:parseRef(r.text), candidates:[], chosen:null, state:"pendiente", validated:false, excluded:false}));
+  await runSearch(REFS.map((_, i) => i));
+};
+
+async function runSearch(idxs){
+  STOPPED = false;
+  ncbiQ.gap = $("optKey").value.trim() ? 110 : 350;
+  $("progress").style.display = "block"; $("spin").style.display = "inline-block";
+  $("progTitle").textContent = "Buscando referencias…";
+  $("btnSearch").disabled = true; $("btnCancel").disabled = false; $("log").innerHTML = "";
+  $("results").style.display = "block"; $("doneBanner").innerHTML = "";
+  renderTable();
+  const t0 = Date.now(); let done = 0, errors = 0;
+  const total = idxs.length;
+  const upd = () => {
+    const pct = Math.round(100 * done / total);
+    $("barFill").style.width = pct + "%";
+    const el = (Date.now() - t0) / 1000, left = done ? Math.round(el / done * (total - done)) : null;
+    $("progCount").textContent = `${done} de ${total} referencias` + (left != null && done < total ? ` · quedan unos ${left < 60 ? left + " s" : Math.ceil(left/60) + " min"}` : "");
+    document.title = done < total ? `(${done}/${total}) Buscador de referencias` : "✓ Buscador de referencias";
+  };
+  upd();
+  const queue = idxs.slice();
+  const worker = async () => {
+    while (queue.length && !STOPPED){
+      const i = queue.shift(); const rec = REFS[i];
+      if (rec.parsed.kind === "smpc"){
+        rec.candidates = []; rec.chosen = manualFromParsed(rec.parsed); rec.manual = true; rec.state = "revisar";
+        rec.note = "Ficha técnica: no está en PubMed ni en Crossref. Se ha preparado a partir del manuscrito; revisa la agencia, el título y la fecha de acceso.";
+        log(`✓ ${rec.n}: ficha técnica (completada desde el manuscrito)`); done++; upd(); renderRow(i); renderFilters(); continue;
+      }
+      try {
+        rec.candidates = await resolveRef(rec);
+        rec.state = decideState(rec);
+        rec.chosen = rec.state !== "noencontrada" && rec.candidates[0] ? stripCand(rec.candidates[0]) : null;
+        rec.error = null;
+        log(`✓ ${rec.n}: ${STATE_LABEL[rec.state]}`);
+      } catch (e){
+        if (STOPPED) { queue.unshift(i); break; }
+        rec.error = e.message; rec.state = "revisar"; errors++; log(`✗ ${rec.n}: ${e.message}`);
+      }
+      done++; upd(); renderRow(i); renderFilters();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  $("spin").style.display = "none"; $("btnSearch").disabled = false; $("btnCancel").disabled = true;
+  const secs = Math.round((Date.now() - t0) / 1000);
+  $("progTitle").textContent = STOPPED ? `Búsqueda detenida (${done} de ${total})` : `Búsqueda terminada en ${secs < 60 ? secs + " s" : Math.floor(secs/60) + " min " + (secs % 60) + " s"}`;
+  $("progMsg").textContent = errors ? `${errors} referencias dieron error de conexión; puedes repetir su búsqueda desde el panel.` : "Revisa las referencias y valídalas. Nada pasa a la biblioteca sin validar.";
+  const c = counts();
+  $("doneBanner").innerHTML = STOPPED ? "" : `<div class="banner">${total} referencias buscadas: ${c.exacta} exactas, ${c.probable} probables, ${c.revisar} para revisar y ${c.noencontrada} no encontradas.${c.retracted ? ` <span class="warn">⚠ ${c.retracted} retractada${c.retracted > 1 ? "s" : ""}.</span>` : ""}</div>`;
+  renderTable(); updateExport();
+}
+$("btnCancel").onclick = () => { STOPPED = true; $("btnCancel").disabled = true; log("Deteniendo…"); };
+
+function stripCand(c){ const o = clone(c); delete o.cmp; delete o.crScore; return o; }
+
+/* =========================================================================
+ * Tabla de resultados
+ * ========================================================================= */
+/* Formato de la referencia (vista previa, tabla, lista corregida e informe). El estilo final del documento lo pone el Citador. */
+const MON_EN_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const MON_ES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+function authorList(au){
+  const n = au.length;
+  switch (FMT.authors){
+    case "all": return au.join(", ");
+    case "ama": return n > 6 ? au.slice(0,3).join(", ") + ", et al" : au.join(", ");
+    case "three": return n > 3 ? au.slice(0,3).join(", ") + ", et al" : au.join(", ");
+    default: return n > 6 ? au.slice(0,6).join(", ") + ", et al" : au.join(", ");
+  }
+}
+function accessText(ac){
+  if (!ac) return "";
+  const [y, m, d] = ac;
+  if (FMT.access === "van") return `[cited ${y}${m ? " " + MON_EN[m-1] : ""}${d ? " " + d : ""}]`;
+  if (FMT.access === "es") return `Consultado el ${d ? d + " de " : ""}${m ? MON_ES[m-1] + " de " : ""}${y}`;
+  return `Accessed ${m ? MON_EN_LONG[m-1] + " " : ""}${d ? d + ", " : ""}${y}`;
+}
+function isJournalLike(it){ return it.type === "article-journal" || it.type === "article" || it.type === "paper-conference" || (it.type === "guideline" && !!it["container-title"]); }
+function vancouver(it){
+  if (!it) return "";
+  const au = (it.author || []).map(a => a.literal ? a.literal.replace(/\.$/,"") : (a.family + " " + String(a.given || "").split(/[\s\-.]+/).filter(Boolean).map(x => x[0].toUpperCase()).join("")).trim()).filter(Boolean);
+  const auS = authorList(au);
+  const y = yearOf(it);
+  const ac = accessedParts(it);
+  const vanAccess = FMT.access === "van";
+  const parts = [];
+  if (auS) parts.push(auS + ".");
+  if (!isJournalLike(it) && ["webpage","smpc","report","guideline","document"].includes(it.type)){
+    const net = !!it.URL;
+    parts.push(`${it.title}${net && vanAccess ? " [Internet]" : ""}.`);
+    const pub = it.publisher || (it.type === "webpage" ? it["container-title"] : "");
+    if (vanAccess){
+      parts.push(`${it["publisher-place"] && pub ? it["publisher-place"] + ": " : ""}${pub ? pub + "; " : ""}${y || ""}${ac ? " " + accessText(ac) : ""}.`);
+      if (it.URL) parts.push(`Available from: ${it.URL}`);
+    } else {
+      parts.push(`${it["publisher-place"] && pub ? it["publisher-place"] + ": " : ""}${pub ? pub + "; " : ""}${y || ""}.`);
+      if (ac) parts.push(accessText(ac) + ".");
+      if (it.URL) parts.push(it.URL);
+    }
+    if (it.DOI) parts.push(`doi:${it.DOI}`);
+    return parts.join(" ").replace(/\s+/g," ").replace(/^\.\s*/,"").replace(/; \./g,".");
+  }
+  if (it.type === "book"){
+    parts.push(`${it.title}.`);
+    if (it.edition) parts.push(`${it.edition} ed.`);
+    parts.push(`${it["publisher-place"] ? it["publisher-place"] + ": " : ""}${it.publisher || ""}${y ? "; " + y : ""}.`);
+  } else if (it.type === "chapter"){
+    parts.push(`${it.title}. In: ${it["container-title"] || ""}.`);
+    parts.push(`${it.publisher || ""}${y ? "; " + y : ""}${it.page ? ". p. " + it.page : ""}.`);
+  } else {
+    if (it.title) parts.push(it.title.replace(/[.]$/,"") + (/[?!]$/.test(it.title) ? "" : "."));
+    const j = it["container-title-short"] || it["container-title"];
+    let loc = (y || "") + (it.volume ? ";" + it.volume : "") + (it.issue ? "(" + it.issue + ")" : "") + (it.page ? ":" + it.page : "");
+    parts.push((j ? j.replace(/\.$/,"") + ". " : "") + loc + ".");
+  }
+  if (ac && it.URL && !it.DOI) parts.push(vanAccess ? accessText(ac) + "." : accessText(ac) + ".");
+  if (it.DOI) parts.push(`doi:${it.DOI}`);
+  return parts.join(" ").replace(/\s+/g," ").replace(/\.\./g,".");
+}
+function counts(){
+  const c = {all:REFS.length, exacta:0, probable:0, revisar:0, noencontrada:0, pendiente:0, validated:0, pendingVal:0, excluded:0, retracted:0, diffs:0};
+  for (const r of REFS){
+    c[r.state]++; if (r.validated) c.validated++; if (r.excluded) c.excluded++;
+    if (!r.validated && !r.excluded) c.pendingVal++;
+    if (r.chosen && r.chosen.retracted) c.retracted++;
+    if (diffsFor(r).length) c.diffs++;
+  }
+  return c;
+}
+function renderFilters(){
+  const c = counts();
+  const defs = [["all","Todas","s-all"],["pendingVal","Sin validar","s-pendiente"],["validated","Validadas","s-validada"],["exacta","Exactas","s-exacta"],["probable","Probables","s-probable"],["revisar","Revisar","s-revisar"],["noencontrada","No encontradas","s-noencontrada"],["diffs","Con diferencias","s-revisar"],["retracted","Retractadas","s-noencontrada"],["excluded","Descartadas","s-excluida"]];
+  $("filters").innerHTML = defs.filter(d => d[0] === "all" || c[d[0]]).map(d => `<button class="chip ${d[2]} ${FILTER === d[0] ? "on" : ""}" data-f="${d[0]}">${d[1]} · ${c[d[0]]}</button>`).join("");
+  $("filters").querySelectorAll("button").forEach(b => b.onclick = () => { FILTER = b.dataset.f; renderTable(); });
+}
+function passes(r){
+  switch (FILTER){
+    case "all": return true;
+    case "pendingVal": return !r.validated && !r.excluded;
+    case "validated": return r.validated;
+    case "excluded": return r.excluded;
+    case "diffs": return diffsFor(r).length > 0;
+    case "retracted": return r.chosen && r.chosen.retracted;
+    default: return r.state === FILTER;
+  }
+}
+function rowHtml(r, i){
+  const d = diffsFor(r);
+  const st = r.excluded ? `<span class="chip s-excluida">Descartada</span>` :
+    `<span class="chip s-${r.state}">${STATE_LABEL[r.state]}</span>` + (r.validated ? ` <span class="validmark" title="Validada">✓ validada</span>` : "");
+  const found = r.chosen ? `${esc(vancouver(r.chosen))}<div class="src">${(r.chosen.sources || [r.chosen.source]).map(s => s === "pubmed" ? "PubMed" : s === "crossref" ? "Crossref" : "Manual").join(" + ")}${r.chosen.PMID ? " · PMID " + esc(r.chosen.PMID) : ""}${r.manual ? " · editada a mano" : ""}</div>`
+    : r.state === "pendiente" ? `<span class="muted"><span class="spinner"></span>buscando…</span>` : `<span class="muted">${r.error ? esc(r.error) : "Sin coincidencia: búscala de nuevo o créala a mano"}</span>`;
+  return `<tr class="ref ${r.excluded ? "discarded" : ""}" data-i="${i}"><td class="sel"><input type="checkbox" data-sel="${i}" ${SELECTED.has(i) ? "checked" : ""}></td><td class="num">${r.n}</td><td class="orig">${esc(r.raw)}</td><td class="found">${found}${r.chosen && r.chosen.retracted ? `<div class="warn">⚠ Retractada</div>` : ""}${d.length ? `<div class="diffcount">${d.length} diferencia${d.length > 1 ? "s" : ""} con el manuscrito: ${d.map(x => x.campo.toLowerCase()).join(", ")}</div>` : ""}</td><td class="st">${st}<div><button class="link small" data-tog="${i}">${r.excluded ? "Recuperar" : "Descartar"}</button></div></td></tr>`;
+}
+function renderTable(){
+  renderFilters();
+  $("tbody").innerHTML = REFS.map((r,i) => passes(r) ? rowHtml(r,i) : "").join("");
+  $("tbody").querySelectorAll("tr.ref").forEach(tr => wireRow(tr));
+  const vis = REFS.map((r,i) => i).filter(i => passes(REFS[i]));
+  $("selAll").checked = vis.length > 0 && vis.every(i => SELECTED.has(i));
+  updateSelBar(); updateExport();
+}
+function renderRow(i){
+  const tr = $("tbody").querySelector(`tr[data-i="${i}"]`);
+  if (!tr) return;
+  const tmp = document.createElement("tbody"); tmp.innerHTML = rowHtml(REFS[i], i);
+  const nt = tmp.firstElementChild; wireRow(nt); tr.replaceWith(nt);
+}
+
+const SELECTED = new Set();
+function wireRow(tr){
+  const i = +tr.dataset.i;
+  tr.onclick = e => { if (e.target.closest("[data-sel],[data-tog],td.sel")) return; openPanel(i); };
+  const cb = tr.querySelector("[data-sel]");
+  cb.onchange = () => { cb.checked ? SELECTED.add(i) : SELECTED.delete(i); updateSelBar(); };
+  tr.querySelector("[data-tog]").onclick = () => setDiscarded([i], !REFS[i].excluded);
+}
+function setDiscarded(idxs, on){
+  for (const i of idxs){ const r = REFS[i]; r.excluded = on; if (on) r.validated = false; }
+  renderTable(); toast(`${idxs.length} referencia${idxs.length > 1 ? "s" : ""} ${on ? "descartada" : "recuperada"}${idxs.length > 1 ? "s" : ""}`);
+}
+function updateSelBar(){
+  const n = SELECTED.size;
+  $("selBar").style.display = n ? "flex" : "none";
+  $("selCount").textContent = `${n} seleccionada${n > 1 ? "s" : ""}`;
+}
+$("selAll").onchange = () => {
+  const vis = REFS.map((r,i) => i).filter(i => passes(REFS[i]));
+  vis.forEach(i => $("selAll").checked ? SELECTED.add(i) : SELECTED.delete(i));
+  renderTable();
+};
+$("selDiscard").onclick = () => { const ix = [...SELECTED]; SELECTED.clear(); setDiscarded(ix, true); };
+$("selRestore").onclick = () => { const ix = [...SELECTED]; SELECTED.clear(); setDiscarded(ix, false); };
+$("selValidate").onclick = () => {
+  let ok = 0, skip = 0;
+  for (const i of SELECTED){ const r = REFS[i];
+    if (r.excluded || !r.chosen || !r.chosen.title || (needsAccess(r.chosen) && !accessedISO(r.chosen)) || (r.chosen.type === "smpc" && !(r.chosen.author || []).length)){ skip++; continue; }
+    r.validated = true; r.validatedAt = new Date().toISOString(); ok++; }
+  SELECTED.clear(); renderTable();
+  toast(`${ok} validadas` + (skip ? ` · ${skip} sin validar (descartadas, sin referencia, o web o ficha técnica sin fecha de acceso o sin agencia)` : ""));
+};
+$("selNone").onclick = () => { SELECTED.clear(); renderTable(); };
+
+/* =========================================================================
+ * Panel de revisión
+ * ========================================================================= */
+const TYPES = [["article-journal","Artículo de revista"],["paper-conference","Abstract de congreso"],["book","Libro"],["chapter","Capítulo de libro"],["report","Informe / documento técnico"],["webpage","Página web / guía en línea"],["guideline","Guía clínica"],["smpc","Ficha técnica"],["article","Preprint"],["thesis","Tesis"],["document","Otro"]];
+
+function openPanel(i){
+  CURRENT = i; $("overlay").style.display = "block"; $("panel").style.display = "flex"; renderPanel();
+}
+function closePanel(){ $("overlay").style.display = "none"; $("panel").style.display = "none"; CURRENT = -1; renderTable(); }
+$("pClose").onclick = closePanel; $("overlay").onclick = closePanel;
+function visibleIdx(){ return REFS.map((r,i) => i).filter(i => passes(REFS[i]) || i === CURRENT); }
+function move(d){ const v = visibleIdx(); const k = v.indexOf(CURRENT); const j = v[k + d]; if (j != null){ CURRENT = j; renderPanel(); } }
+$("pPrev").onclick = () => move(-1); $("pNext").onclick = () => move(1);
+
+function namesToText(list){ return (list || []).map(n => n.literal ? n.literal : (n.family || "") + (n.given ? ", " + n.given : "")).join("\n"); }
+function textToNames(t){
+  return String(t || "").split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => {
+    if (l.includes(",")){ const [fa, ...g] = l.split(","); return {family:fa.trim(), given:g.join(",").trim()}; }
+    if (/\b(group|society|association|organi[sz]ation|committee|consortium|investigators|grupo|sociedad|asociación|ministerio)\b/i.test(l) || l.split(/\s+/).length > 4) return {literal:l};
+    const toks = l.split(/\s+/);
+    if (toks.length > 1 && isInitials(toks[toks.length-1])) return {family:toks.slice(0,-1).join(" "), given:toks[toks.length-1]};
+    if (toks.length > 1) return {family:toks[toks.length-1], given:toks.slice(0,-1).join(" ")};
+    return {literal:l};
+  });
+}
+function vancouverAuthorsToNames(a){
+  if (!a) return [];
+  if (ORG_RE.test(a) && !/\b[A-Z]{1,3},/.test(a)) return a.split(/;/).map(x => ({literal:stripEnd(x)})).filter(x => x.literal);
+  return a.replace(/\bet al\b\.?/i,"").split(/,|;/).map(x => x.trim()).filter(Boolean).map(x => {
+    const toks = x.split(/\s+/);
+    if (toks.length > 1 && isInitials(toks[toks.length-1])) return {family:toks.slice(0,-1).join(" "), given:toks[toks.length-1]};
+    return {literal:x};
+  });
+}
+function manualFromParsed(p){
+  if (p.kind === "smpc"){
+    const ag = AGENCIES.find(a => a.key === p.agency);
+    // título: lo que no es la agencia (p. ej. «Ficha técnica de Exdensur 100 mg»)
+    let title = [p.authors, p.title].filter(Boolean).find(t => SMPC_RE.test(t)) || p.title || p.authors || "";
+    return {source:"manual", sources:["manual"], type:"smpc", title:stripEnd(title),
+      author: ag ? [{literal:ag.name}] : (p.authors && !SMPC_RE.test(p.authors) ? [{literal:stripEnd(p.authors)}] : []),
+      publisher: ag ? ag.publisher : "", "publisher-place": ag ? ag.place : "",
+      issued:{"date-parts":[p.year ? [+p.year] : []]}, URL:p.url || "",
+      accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+  }
+  const isWeb = !!p.url && !p.volume;
+  if (p.kind === "guideline"){
+    const pg = !p.volume && (p.journal || "").match(/^([^:;]{2,40}):\s*(.+)$/);
+    return {source:"manual", sources:["manual"], type:"guideline", title:p.title || "",
+      author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
+      "container-title": pg ? "" : (p.volume ? p.journal || "" : ""), "container-title-short": pg ? "" : (p.volume ? p.journal || "" : ""),
+      publisher: pg ? stripEnd(pg[2]) : (!p.volume ? p.journal || "" : ""), "publisher-place": pg ? pg[1].trim() : "",
+      issued:{"date-parts":[p.year ? [+p.year] : []]}, volume:p.volume || "", issue:p.issue || "",
+      page:(p.firstPage || "") + (p.lastPage ? "-" + p.lastPage : ""), DOI:p.doi || "", PMID:p.pmid || "", URL:p.url || "",
+      accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+  }
+  // «Madrid: SEC» sin volumen → es un informe o documento de una institución, no una revista
+  const pp = !p.volume && (p.journal || "").match(/^([^:;]{2,40}):\s*(.+)$/);
+  if (pp && !isWeb){
+    return {source:"manual", sources:["manual"], type:"report", title:p.title || "",
+      author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
+      publisher:stripEnd(pp[2]), "publisher-place":pp[1].trim(), issued:{"date-parts":[p.year ? [+p.year] : []]}, DOI:p.doi || "", URL:p.url || "",
+      accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+  }
+  return {source:"manual", sources:["manual"], type: isWeb ? "webpage" : (p.journal ? "article-journal" : "document"),
+    title:p.title || "", author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
+    "container-title":isWeb ? "" : p.journal || "", "container-title-short":isWeb ? "" : p.journal || "", publisher:isWeb ? (p.journal || "").replace(/^[^:]+:\s*/,"") : "", "publisher-place":isWeb && /:/.test(p.journal || "") ? p.journal.split(":")[0].trim() : "", issued:{"date-parts":[p.year ? [+p.year] : []]},
+    volume:p.volume || "", issue:p.issue || "", page:(p.firstPage || "") + (p.lastPage ? "-" + p.lastPage : ""), DOI:p.doi || "", PMID:p.pmid || "", URL:p.url || "",
+    accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+}
+
+function candHtml(c, k, rec){
+  const isChosen = rec.chosen && ((c.PMID && rec.chosen.PMID === c.PMID) || (c.DOI && rec.chosen.DOI && cleanDoi(c.DOI) === cleanDoi(rec.chosen.DOI)));
+  const links = [];
+  if (c.PMID) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${esc(c.PMID)}/" target="_blank" rel="noopener">PMID ${esc(c.PMID)}</a>`);
+  if (c.DOI) links.push(`<a href="https://doi.org/${esc(c.DOI)}" target="_blank" rel="noopener">DOI ${esc(c.DOI)}</a>`);
+  if (c.publisher) links.push(esc(c.publisher));
+  if (c.guideline) links.push("Guía de práctica clínica");
+  const checks = c.cmp.checks.map(ch => {
+    const cls = ch.v >= 0.99 ? "y" : ch.v <= 0.01 ? "n" : "";
+    const tip = ch.mine != null ? ` title="Manuscrito: ${esc(ch.mine)} · Fuente: ${esc(ch.theirs)}"` : "";
+    const lab = ch.show ? `${ch.k} ${ch.show}` : `${ch.k} ${ch.v >= 0.99 ? "✓" : ch.v > 0 ? "≈" : "✗ " + esc(ch.theirs || "—")}`;
+    return `<span class="ck ${cls}"${tip}>${lab}</span>`;
+  }).join("");
+  return `<div class="cand ${isChosen ? "chosen" : ""}">
+    <div>${c.retracted ? `<div class="retract">⚠ Publicación retractada. ${esc(c.retractionNote || "")}</div>` : ""}${c.concern ? `<div class="retract">⚠ Expresión de preocupación: ${esc(c.concern)}</div>` : ""}
+      <div class="ref-text">${esc(vancouver(c))}</div>
+      <div class="meta"><span>${c.sources.map(s => s === "pubmed" ? "PubMed" : "Crossref").join(" + ")}</span>${links.map(l => `<span>${l}</span>`).join("")}</div>
+      <div class="checks">${checks}</div></div>
+    <div><div class="score">${Math.round(c.cmp.score * 100)}%<small>coincidencia</small></div>
+      <div class="row end"><button data-use="${k}" ${isChosen ? "disabled" : ""}>${isChosen ? "Elegida" : "Usar esta"}</button></div></div>
+  </div>`;
+}
+
+function renderPanel(){
+  const rec = REFS[CURRENT]; if (!rec) return;
+  const p = rec.parsed;
+  $("pTitle").textContent = `Referencia ${rec.n}`;
+  $("pState").innerHTML = rec.excluded ? `<span class="chip s-excluida">Descartada</span>` : `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>${rec.validated ? ' <span class="validmark">✓ validada</span>' : ""}`;
+  const pf = [["1.er autor", p.firstAuthor], ["Año", p.year], ["Vol.", p.volume], ["Núm.", p.issue], ["Págs.", p.firstPage ? p.firstPage + (p.lastPage ? "-" + p.lastPage : "") : ""], ["Revista", p.journal], ["DOI", p.doi], ["PMID", p.pmid]].filter(x => x[1]);
+  const d = diffsFor(rec);
+  let h = `<div class="sec" style="margin-top:0"><h3>En el manuscrito</h3><div class="orig-box">${esc(rec.raw)}</div>
+    <div class="parsed">Leído: ${pf.map(x => `${x[0]} <b>${esc(x[1])}</b>`).join(" · ") || "no se han podido separar los campos"}</div></div>`;
+  if (rec.error) h += `<div class="sec retract">Error en la búsqueda: ${esc(rec.error)}</div>`;
+  if (rec.note) h += `<div class="sec diffs" style="border-left-color:var(--val);background:var(--val-bg)">${esc(rec.note)}</div>`;
+  h += `<div class="sec"><h3>Candidatos encontrados</h3>${rec.candidates.length ? rec.candidates.map((c,k) => candHtml(c,k,rec)).join("") : `<p class="muted">Ninguno. Puede ser una guía, un documento web o una referencia con datos incompletos: búscala de nuevo con otras palabras o créala a mano.</p>`}
+    <div class="row"><input type="search" id="reQ" class="grow" placeholder="Buscar de nuevo: PMID, DOI o título" style="flex:1;min-width:220px"><button id="reGo">Buscar</button><button id="mkManual">Crear a mano</button></div></div>`;
+  if (rec.chosen){
+    const it = rec.chosen;
+    if (d.length) h += `<div class="sec diffs"><b>Diferencias con el manuscrito</b> (corrígelas en el manuscrito o, si la fuente se equivoca, edita los campos):<ul>${d.map(x => `<li><b>${esc(x.campo)}:</b> manuscrito «${esc(x.manuscrito)}» · fuente «${esc(x.fuente)}»</li>`).join("")}</ul></div>`;
+    const typeOpts = TYPES.map(t => `<option value="${t[0]}" ${it.type === t[0] ? "selected" : ""}>${t[1]}</option>`).join("");
+    const dp = (it.issued && it.issued["date-parts"] && it.issued["date-parts"][0]) || [];
+    h += `<div class="sec"><h3>Referencia que irá a la biblioteca ${rec.manual ? "(editada a mano)" : ""}</h3>
+    <div class="form" id="form">
+      <label class="c2">Tipo<select data-f="type">${typeOpts}</select></label>
+      <label class="c4">Título<input type="text" data-f="title" value="${esc(it.title)}"></label>
+      <div class="c6 aubox"><span class="lbl">Autores · <span class="muted">«Entidad» para asociaciones, grupos, sociedades o agencias: se escriben completas, sin iniciales ni puntos</span></span>
+        ${it.type === "smpc" ? `<div class="row" style="margin:4px 0 6px"><span class="small muted">Agencia:</span>${AGENCIES.map(a => `<button type="button" data-agency="${a.key}">${a.key}</button>`).join("")}</div>` : ""}
+        <div id="auList"></div>
+        <div class="row" style="margin-top:6px"><button type="button" id="auAddP">+ Persona</button><button type="button" id="auAddE">+ Entidad</button></div></div>
+      ${["smpc","webpage","report"].includes(it.type) ? "" : `<label class="c3">Revista / contenedor<input type="text" data-f="container-title" value="${esc(it["container-title"])}">
+        <span style="margin-top:6px">Abreviatura</span><input type="text" data-f="container-title-short" value="${esc(it["container-title-short"])}"></label>`}
+      <label class="c1">Año<input type="text" data-f="year" value="${esc(dp[0] || "")}"></label>
+      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Volumen<input type="text" data-f="volume" value="${esc(it.volume)}"></label>`}
+      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Número<input type="text" data-f="issue" value="${esc(it.issue)}"></label>`}
+      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Páginas<input type="text" data-f="page" value="${esc(it.page)}"></label>`}
+      <label class="c2">Editorial / institución<input type="text" data-f="publisher" value="${esc(it.publisher)}"></label>
+      ${["webpage","smpc","report","book","guideline"].includes(it.type) ? `<label class="c2">Lugar de edición<input type="text" data-f="publisher-place" value="${esc(it["publisher-place"])}"></label>` : ""}
+      <label class="c2">DOI<input type="text" data-f="DOI" value="${esc(it.DOI)}"></label>
+      <label class="c1">PMID<input type="text" data-f="PMID" value="${esc(it.PMID)}"></label>
+      <label class="c3">URL<input type="text" data-f="URL" value="${esc(it.URL)}"></label>
+      ${it.type === "webpage" || it.type === "smpc" || ((it.type === "report" || it.type === "guideline") && it.URL) ? `<label class="c3">Fecha de acceso${needsAccess(it) ? " (obligatoria)" : ""}<span style="display:flex;gap:6px"><input type="date" data-f="accessed" id="accDate" value="${accessedISO(it)}" max="${todayLocal()}" style="flex:1"><button type="button" id="accToday">Hoy</button></span></label>` : ""}
+    </div>
+    <div class="preview" id="pv">${esc(vancouver(it))}</div></div>`;
+  }
+  $("pBody").innerHTML = h;
+  $("pBody").scrollTop = 0;
+  $("pBody").querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
+    rec.chosen = stripCand(rec.candidates[+b.dataset.use]); rec.manual = false; rec.validated = false; renderPanel(); renderRow(CURRENT);
+  });
+  $("mkManual").onclick = () => { rec.chosen = manualFromParsed(p); rec.manual = true; rec.validated = false; renderPanel(); renderRow(CURRENT); };
+  const go = async () => {
+    const q = $("reQ").value.trim(); if (!q) return;
+    $("reGo").disabled = true; $("reGo").innerHTML = '<span class="spinner"></span>Buscando';
+    try {
+      STOPPED = false;
+      const more = await resolveRef(rec, q);
+      const all = more.concat(rec.candidates.filter(c => !more.some(m => (m.PMID && m.PMID === c.PMID) || (m.DOI && c.DOI && cleanDoi(m.DOI) === cleanDoi(c.DOI)))));
+      rec.candidates = all.sort((a,b) => b.cmp.score - a.cmp.score).slice(0, 8);
+      if (!more.length) toast("Sin resultados nuevos");
+      else { rec.chosen = stripCand(more[0]); rec.manual = false; rec.validated = false; rec.state = decideState(rec); rec.error = null; }
+    } catch (e){ toast(e.message); }
+    renderPanel(); renderRow(CURRENT);
+  };
+  $("reGo").onclick = go; $("reQ").onkeydown = e => { if (e.key === "Enter") go(); };
+  const form = $("form");
+  if (form) form.querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => {
+    const f = el.dataset.f, it = rec.chosen;
+    if (f === "author") it.author = textToNames(el.value);
+    else if (f === "accessed"){ if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)){ const [a,m,d] = el.value.split("-").map(Number); it.accessed = {"date-parts":[[a,m,d]]}; } else delete it.accessed; }
+    else if (f === "type"){ it.type = el.value; if (it.type === "webpage" && !accessedParts(it) && p.accessed) it.accessed = {"date-parts":[p.accessed]}; rec.manual = true; rec.validated = false; renderPanel(); renderRow(CURRENT); return; }
+    else if (f === "year"){ const dp = (it.issued && it.issued["date-parts"] && it.issued["date-parts"][0]) || []; dp[0] = +el.value || undefined; it.issued = {"date-parts":[dp.filter(x => x != null)]}; }
+    else it[f] = el.value.trim();
+    rec.manual = true; rec.validated = false;
+    if (!it.sources || !it.sources.includes("manual")) it.sources = (it.sources || [it.source]).concat("manual");
+    $("pv").textContent = vancouver(it);
+    $("pState").innerHTML = `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>`;
+  }));
+  if ($("auList")) renderAuthors(rec);
+  $("pBody").querySelectorAll("[data-agency]").forEach(b => b.onclick = () => {
+    const ag = AGENCIES.find(a => a.key === b.dataset.agency), it = rec.chosen;
+    it.author = [{literal:ag.name}]; it.publisher = ag.publisher; it["publisher-place"] = ag.place;
+    rec.manual = true; rec.validated = false; renderPanel(); renderRow(CURRENT);
+  });
+  if ($("accToday")) $("accToday").onclick = () => { const d = $("accDate"); d.value = todayLocal(); d.dispatchEvent(new Event("input")); };
+  $("pValidate").disabled = $("pValidateNext").disabled = !rec.chosen || rec.excluded;
+  $("pUnvalidate").style.display = rec.validated || rec.excluded ? "" : "none";
+  $("pUnvalidate").textContent = rec.excluded ? "Recuperar" : "Quitar validación";
+  $("pExclude").style.display = rec.excluded ? "none" : "";
+}
+/* Fecha de acceso obligatoria: webs, fichas técnicas y guías o informes en línea que no están en una revista */
+function needsAccess(it){ return it.type === "webpage" || it.type === "smpc" || ((it.type === "guideline" || it.type === "report") && !!it.URL && !it["container-title"] && !it.DOI); }
+/* Lista de autores: cada uno es Persona (apellidos + nombre) o Entidad (nombre completo, literal) */
+function renderAuthors(rec){
+  const it = rec.chosen, box = $("auList");
+  const list = it.author || [];
+  box.innerHTML = list.map((a, k) => `<div class="aurow" data-k="${k}">
+    <select data-ak="kind" aria-label="Tipo de autor"><option value="p" ${a.literal == null ? "selected" : ""}>Persona</option><option value="e" ${a.literal != null ? "selected" : ""}>Entidad</option></select>
+    ${a.literal != null ? `<input type="text" data-ak="literal" list="orgList" value="${esc(a.literal)}" placeholder="Nombre completo de la entidad" class="wide">`
+      : `<input type="text" data-ak="family" value="${esc(a.family)}" placeholder="Apellidos"><input type="text" data-ak="given" value="${esc(a.given)}" placeholder="Nombre o iniciales">`}
+    <button type="button" class="link" data-am="-1" title="Subir">↑</button><button type="button" class="link" data-am="1" title="Bajar">↓</button><button type="button" class="link danger" data-am="x" title="Quitar">✕</button>
+  </div>`).join("") || `<p class="small muted" style="margin:4px 0">Sin autores.</p>`;
+  const changed = () => { rec.manual = true; rec.validated = false;
+    if (!it.sources || !it.sources.includes("manual")) it.sources = (it.sources || [it.source]).concat("manual");
+    $("pv").textContent = vancouver(it); $("pState").innerHTML = `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>`; };
+  box.querySelectorAll(".aurow").forEach(row => {
+    const k = +row.dataset.k, a = list[k];
+    row.querySelectorAll("input").forEach(inp => inp.oninput = () => { a[inp.dataset.ak] = inp.value; if (inp.dataset.ak === "literal") a.literal = inp.value; changed(); });
+    row.querySelector("[data-ak=kind]").onchange = e => {
+      if (e.target.value === "e"){ list[k] = {literal:[a.given, a.family].filter(Boolean).join(" ").trim() || a.family || ""}; }
+      else { const n = textToNames(a.literal || "")[0] || {}; list[k] = n.literal != null ? {family:n.literal, given:""} : {family:n.family || "", given:n.given || ""}; }
+      it.author = list; changed(); renderAuthors(rec);
+    };
+    row.querySelectorAll("[data-am]").forEach(b => b.onclick = () => {
+      const m = b.dataset.am;
+      if (m === "x") list.splice(k, 1);
+      else { const j = k + +m; if (j < 0 || j >= list.length) return; [list[k], list[j]] = [list[j], list[k]]; }
+      it.author = list; changed(); renderAuthors(rec);
+    });
+  });
+  $("auAddP").onclick = () => { list.push({family:"", given:""}); it.author = list; changed(); renderAuthors(rec); const r = box.querySelectorAll("[data-ak=family]"); if (r.length) r[r.length-1].focus(); };
+  $("auAddE").onclick = () => { list.push({literal:""}); it.author = list; changed(); renderAuthors(rec); const r = box.querySelectorAll("[data-ak=literal]"); if (r.length) r[r.length-1].focus(); };
+}
+
+function validateCurrent(next){
+  const rec = REFS[CURRENT]; if (!rec || !rec.chosen) return;
+  if (!rec.chosen.title){ toast("Falta el título"); return; }
+  rec.chosen.author = (rec.chosen.author || []).filter(a => (a.literal != null ? a.literal.trim() : (a.family || "").trim()));
+  if (rec.chosen.type === "smpc" && !rec.chosen.author.length){ toast("Falta la agencia (autor) de la ficha técnica"); return; }
+  if (needsAccess(rec.chosen) && !accessedISO(rec.chosen)){ toast("Falta la fecha de acceso"); const d = $("accDate"); if (d){ d.focus(); d.scrollIntoView({block:"center"}); } return; }
+  rec.validated = true; rec.excluded = false; rec.validatedAt = new Date().toISOString();
+  renderRow(CURRENT); updateExport(); renderFilters();
+  if (next){
+    const order = REFS.map((r,i) => i);
+    const k = order.indexOf(CURRENT);
+    const nxt = order.slice(k + 1).concat(order.slice(0, k)).find(i => !REFS[i].validated && !REFS[i].excluded);
+    if (nxt == null){ toast("No quedan referencias por validar"); closePanel(); return; }
+    CURRENT = nxt;
+  }
+  renderPanel();
+}
+$("pValidate").onclick = () => validateCurrent(false);
+$("pValidateNext").onclick = () => validateCurrent(true);
+$("pUnvalidate").onclick = () => { const r = REFS[CURRENT]; r.validated = false; r.excluded = false; renderPanel(); renderRow(CURRENT); updateExport(); };
+$("pExclude").onclick = () => { const r = REFS[CURRENT]; r.excluded = true; r.validated = false; renderPanel(); renderRow(CURRENT); updateExport(); };
+document.addEventListener("keydown", e => {
+  if (CURRENT < 0) return;
+  if (e.key === "Escape") closePanel();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); validateCurrent(true); }
+});
+
+$("btnValidateExact").onclick = () => {
+  let n = 0;
+  for (const r of REFS) if (!r.validated && !r.excluded && r.state === "exacta" && r.chosen && !diffsFor(r).length && !r.chosen.retracted && !(needsAccess(r.chosen) && !accessedISO(r.chosen))){ r.validated = true; r.validatedAt = new Date().toISOString(); n++; }
+  renderTable(); toast(n ? `${n} referencia${n > 1 ? "s validadas" : " validada"}. Las demás requieren revisión.` : "No hay exactas sin diferencias pendientes");
+};
+
+/* =========================================================================
+ * Exportación
+ * ========================================================================= */
+function finalItems(){
+  return REFS.filter(r => r.validated && r.chosen).map(r => {
+    const it = stripCand(r.chosen);
+    const id = recId(it.title, "", it.DOI);
+    const out = {id, type: it.type === "smpc" ? "report" : it.type === "guideline" ? (it["container-title"] ? "article-journal" : "report") : it.type, title:it.title};
+    if (it.type === "smpc"){ out.genre = it.genre || "Ficha técnica"; }
+    if (it.type === "guideline"){ out.genre = it.genre || "Guía de práctica clínica"; }
+    for (const k of ["author","editor","container-title","container-title-short","issued","volume","issue","page","publisher","publisher-place","DOI","PMID","PMCID","ISSN","ISBN","URL","edition","accessed","language"]) if (it[k] && !(Array.isArray(it[k]) && !it[k].length)) out[k] = it[k];
+    out.note = `srb-id: ${id}`;
+    out.srb = {docType: it.type === "smpc" ? "ficha-tecnica" : it.type === "guideline" ? "guia-clinica" : undefined, source:{tool:"Buscador de referencias (Citador)", from:(it.sources || [it.source]).join("+"), manuscriptRef:r.n, original:r.raw, validated:r.validatedAt, editedByHand:!!r.manual},
+      qc:{state:r.state, differences:diffsFor(r), retracted:!!it.retracted, retractionNote:it.retractionNote || undefined}};
+    return out;
+  });
+}
+function download(name, text, type){
+  const blob = new Blob([text], {type}); const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const fileBase = () => norm($("libName").value || "referencias").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "referencias";
+function updateExport(){
+  const c = counts();
+  $("exportCard").style.display = REFS.length ? "block" : "none";
+  const n = c.validated;
+  ["btnCitador","btnSend"].forEach(id => $(id).disabled = !n);
+  $("btnSend").textContent = n ? `Enviar al Citador (${n})` : "Enviar al Citador";
+  $("btnReport").disabled = !REFS.length;
+  $("exportInfo").textContent = `${n} de ${REFS.length} validadas` + (c.pendingVal ? ` · ${c.pendingVal} sin validar (no se exportan)` : "") + (c.excluded ? ` · ${c.excluded} descartadas` : "") + ". Cada referencia lleva su srb-id, la referencia original del manuscrito y las diferencias encontradas. El estilo de la bibliografía lo pone el Citador.";
+}
+$("btnCitador").onclick = () => {
+  const items = finalItems();
+  download(fileBase() + ".citador", JSON.stringify({format:"citador-library", version:1, name:$("libName").value || "Referencias del manuscrito", exported:new Date().toISOString(), items}, null, 1), "application/json");
+  toast(`Biblioteca con ${items.length} referencias. Ábrela en el Citador: Biblioteca → Desde archivo.`);
+};
+$("btnReport").onclick = () => {
+  const q = v => `"${String(v ?? "").replace(/"/g,'""')}"`;
+  const rows = [["Nº","Referencia en el manuscrito","Estado","Validada","Fuente","PMID","DOI","Retractada","Diferencias","Referencia corregida"]];
+  for (const r of REFS){
+    const d = diffsFor(r);
+    rows.push([r.n, r.raw, r.excluded ? "Descartada" : STATE_LABEL[r.state], r.validated ? "Sí" : "No",
+      r.chosen ? (r.chosen.sources || [r.chosen.source]).map(x => ({pubmed:"PubMed",crossref:"Crossref",manual:"Manual"}[x] || x)).join(" + ") + (r.manual ? " (editada)" : "") : "",
+      r.chosen ? r.chosen.PMID : "", r.chosen ? r.chosen.DOI : "",
+      r.chosen && r.chosen.retracted ? "Sí. " + (r.chosen.retractionNote || "") : "",
+      d.map(x => `${x.campo}: «${x.manuscrito}» → «${x.fuente}»`).join(" | "),
+      r.chosen ? vancouver(r.chosen) : ""]);
+  }
+  download(fileBase() + "_informe.csv", "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n"), "text/csv");
+};
+$("btnSaveSession").onclick = () => download(fileBase() + "_sesion.json", JSON.stringify({format:"srb-refresolve/v1", saved:new Date().toISOString(), library:$("libName").value, input:$("refsIn").value, refs:REFS}, null, 1), "application/json");
+$("fileSession").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.format !== "srb-refresolve/v1") throw new Error("No es una sesión del Buscador de referencias");
+    REFS = j.refs; $("refsIn").value = j.input || ""; if (j.library) $("libName").value = j.library;
+    $("results").style.display = "block"; $("progress").style.display = "none"; renderTable(); toast(`Sesión recuperada: ${REFS.length} referencias`);
+  } catch (err){ toast(err.message); }
+  e.target.value = "";
+};
+window.addEventListener("beforeunload", e => { if (!SENT && REFS.some(r => r.validated)) { e.preventDefault(); e.returnValue = ""; } });
+
+/* =========================================================================
+ * Dentro del Citador: la lista llega del panel y las validadas vuelven a él,
+ * sin descargar archivos. Abierto suelto, el Buscador funciona como siempre.
+ * ========================================================================= */
+let SENT = false;
+CitadorBridge.childInit({
+  onRefs: p => {
+    if (p.name) $("libName").value = p.name;
+    const refs = (p.refs || []).filter(r => r && r.text);
+    if (!refs.length){ toast("No se ha encontrado la lista en el manuscrito: pégala aquí"); $("refsIn").focus(); return; }
+    $("refsIn").value = refs.map(r => `${r.n}. ${r.text}`).join("\n");
+    $("refsIn").dispatchEvent(new Event("input"));
+    // el número de cada referencia es el del manuscrito (lo usa el Citador para emparejar las citas)
+    REFS = refs.map(r => ({n:r.n, raw:r.text, parsed:parseRef(r.text), candidates:[], chosen:null, state:"pendiente", validated:false, excluded:false}));
+    runSearch(REFS.map((_, i) => i));
+  },
+  onPaste: () => { toast("Pega aquí la lista de referencias del manuscrito"); $("refsIn").focus(); }
+}).then(connected => {
+  if (!connected) return;
+  document.body.classList.add("in-citador");
+  $("hdrTag").textContent = "Dentro del Citador · busca, revisa y valida; al terminar, pulsa «Enviar al Citador»";
+  $("toCitador").style.display = "block";
+  $("exportTitle").textContent = "3 · Enviar las validadas al Citador";
+  $("btnExample").style.display = "none";
+  $("inputTitle").textContent = "1 · Lista de referencias del manuscrito (leída del documento)";
+  $("btnCitador").classList.remove("primary");
+  updateExport();
+});
+$("btnSend").onclick = () => {
+  const items = finalItems();
+  if (!items.length) return;
+  SENT = true;
+  CitadorBridge.sendResult({name: $("libName").value || "Referencias del manuscrito", items, personal: $("optPersonal").checked});
+  toast(`${items.length} referencias enviadas al Citador`);
+};
+
+/* Para pruebas */
+window.__SRB = {splitRefs, parseRef, compare, decideState, diffsFor, recId, vancouver, get REFS(){ return REFS; }};
+</script>
+</body>
+</html>

@@ -72,7 +72,7 @@
   }
   function itemFor(key) { return S.getItem(key) || doc.items[key] || null; }
 
-  function saveDoc() { S.writeDoc(doc); }
+  function saveDoc() { S.writeDoc(doc); if (state.view === "library") renderUsage(); }
 
   /** Añade referencias a la biblioteca del documento. */
   function addToDoc(keys) {
@@ -632,7 +632,18 @@
     };
   }
 
+  /** Espacio de la biblioteca personal (navegador) y de la del documento (.docx). */
+  var usageTimer = null;
+  function renderUsage() {
+    clearTimeout(usageTimer);
+    usageTimer = setTimeout(function () {
+      if (!window.CitadorUsage || !$("usageBox") || state.view !== "library") return;
+      window.CitadorUsage.render($("usageBox"), { S: S, doc: doc, onExport: function () { state.libScope = "all"; renderLibList(); exportScope(); } });
+    }, 60);
+  }
+
   function renderLibList() {
+    renderUsage();
     renderLibScope();
     var items = scopeItems(state.libScope);
     var keys = sortedKeys(items, "recent").filter(function (k) { return matches(items[k], state.libQ); });
@@ -868,7 +879,6 @@
     $("fAyInner").value = c.ayInner; $("fMultiSep").value = c.multiSep; $("fEtAlMin").value = String(c.etAlMin);
     $("fEtAl").value = c.etAl; $("fAnd").value = c.and; $("fSup").checked = !!c.sup; $("fCompress").checked = !!c.compress;
     $("fAuto").checked = !!c.autoFromStyle;
-    $("fPunct").value = c.punct || "keep";
     var isNum = c.mode !== "author-year";
     Array.prototype.forEach.call(document.querySelectorAll(".numopt"), function (el) { el.hidden = !isNum; });
     Array.prototype.forEach.call(document.querySelectorAll(".ayopt"), function (el) { el.hidden = isNum; });
@@ -1070,17 +1080,25 @@
     box.innerHTML =
       "<div class='block'>" +
       "<p class='hint'>Las citas pueden estar en corchetes [1], entre paréntesis (1) o en superíndice ¹, con rangos y listas (3-5, 1,4,7); también autor-año. Si el manuscrito se hizo con EndNote, Mendeley o Zotero, primero hay que convertir sus citas en texto.</p>" +
-      "<label class='stack'>Biblioteca del manuscrito<select id='cvCol' class='field'>" +
+      "<p class='warn'>Guarda antes una copia del documento. Después podrás revertir la conversión desde aquí.</p>" +
+      "</div><div class='block'>" +
+      "<h2>Sin biblioteca: buscar las referencias</h2>" +
+      "<p class='hint'>El Citador lee la lista de referencias del final del manuscrito y la abre en el Buscador, en una ventana grande. Allí se buscan en PubMed y Crossref y las validas. Al terminar, entran en la biblioteca del documento y se convierten todas las citas y la bibliografía. A Internet solo va la lista de referencias, no el texto del manuscrito.</p>" +
+      "<div class='row end'><button class='primary' id='cvBuscar'>Buscar las referencias de la lista</button></div>" +
+      "<div id='cvMsgB'></div>" +
+      "</div><div class='block'>" +
+      "<h2>Ya tengo la biblioteca del manuscrito</h2>" +
+      "<label class='stack'>Biblioteca<select id='cvCol' class='field'>" +
       libs.map(function (c, i) {
         return "<option value='" + esc(c.id) + "'" + (i === 0 ? " selected" : "") + ">" + esc(c.name) + " (" + c.keys.length + ")" + (c.manuscript ? " · buscador" : "") + "</option>";
       }).join("") + "<option value=''>—</option></select></label>" +
       "<div class='row'><label class='secondary filebtn'>Otro archivo .citador…<input type='file' id='cvFile' accept='.citador,.json,.ris,.nbib,.bib'></label></div>" +
       (libs.length && libs[0].manuscript ? "" : "<p class='hint'>Lo ideal es la biblioteca que exporta el buscador de referencias: guarda el número de cada referencia en el manuscrito. Con otra biblioteca, el Citador lee la lista numerada del final del documento y empareja cada entrada por DOI, PMID o título.</p>") +
-      "<p class='warn'>Guarda antes una copia del documento. Después podrás revertir la conversión desde aquí.</p>" +
-      "<div class='row end'><button class='primary' id='cvRead'>Leer el documento</button></div>" +
+      "<div class='row end'><button class='secondary' id='cvRead'>Leer el documento</button></div>" +
       "<div id='cvMsg'></div></div>" +
       (doc.conversion ? "<div class='block'><h2>Conversión anterior</h2><p class='hint'>" + esc(convDoneLine(doc.conversion)) + "</p><button class='secondary' id='cvRevert'>Revertir la conversión</button></div>" : "");
     $("cvRead").onclick = startConvert;
+    $("cvBuscar").onclick = startBuscador;
     $("cvFile").onchange = function () { if (this.files[0]) { $("cvCol").value = ""; startConvert(); } };
     if ($("cvRevert")) $("cvRevert").onclick = revertConvert;
   }
@@ -1089,6 +1107,103 @@
     var d = c.date ? new Date(c.date) : null;
     return plural(c.converted || 0, "cita convertida", "citas convertidas") + (d ? " el " + d.toLocaleDateString("es") : "") + (c.library ? " con «" + c.library + "»" : "") +
       (c.bibliography && c.bibliography.replaced ? "; lista de referencias sustituida" : "");
+  }
+
+  // ---------- Buscador de referencias en una ventana grande ----------
+  function convMsgB(html, kind) { var m = $("cvMsgB"); if (m) m.innerHTML = "<p class='" + (kind || "hint") + "'>" + html + "</p>"; }
+
+  function liveFieldsMsg(live) {
+    var kinds = live.map(function (x) { return /EN\./.test(x.kind) ? "EndNote" : /ZOTERO/.test(x.kind) ? "Zotero" : "Mendeley"; })
+      .filter(function (x, i, a) { return a.indexOf(x) === i; });
+    return "El documento todavía tiene las citas de " + kinds.join(" y ") + " como campos activos. Conviértelas antes en texto normal: " +
+      "en EndNote, pestaña EndNote › <i>Convert Citations and Bibliography</i> › <i>Convert to Plain Text</i> (crea una copia sin campos; abre esa copia y repite); " +
+      "en Mendeley o Zotero, <i>Unlink citations</i> / <i>Desvincular citas</i>.";
+  }
+
+  /** Lee la lista del final del manuscrito y la abre en el Buscador. */
+  function startBuscador() {
+    if (!window.CitadorBridge) { convMsgB("Falta el módulo del Buscador.", "error"); return; }
+    convMsgB("Leyendo la lista de referencias…");
+    adapter.readForConversion().then(function (parsed) {
+      if (parsed.fields && parsed.fields.length) { convMsgB(liveFieldsMsg(parsed.fields), "warn"); return; }
+      var list = CV.tableFromList(parsed.paragraphs, [], 0);
+      var refs = list ? list.rows.map(function (r) { return { n: r.n, text: r.text }; }) : [];
+      var name = cfg().libName || "Referencias del manuscrito";
+      convMsgB(refs.length
+        ? plural(refs.length, "referencia encontrada", "referencias encontradas") + " en la lista. Se abre el Buscador: búscalas, valídalas y pulsa «Enviar al Citador»."
+        : "No encuentro la lista de referencias (con un encabezado «References», «Referencias» o «Bibliografía»). Se abre el Buscador vacío: pega la lista allí.");
+      conv.buscador = window.CitadorBridge.openBuscador({ name: name, refs: refs }, {
+        onResult: receiveFromBuscador,
+        onCancel: function () { convMsgB("Se ha cerrado el Buscador sin enviar referencias."); },
+        onError: function (m) { convMsgB(esc(m), "error"); }
+      });
+    }).catch(function (e) { convMsgB("No se pudo leer el documento: " + esc(errMsg(e)), "error"); });
+  }
+
+  /** Añade una referencia solo a la biblioteca del documento (no a la personal). Devuelve su clave. */
+  function addDocOnly(it) {
+    var c = cleanItem(it);
+    if (X) X.ensure(c);
+    var doi = c.DOI && String(c.DOI).toLowerCase(), sid = c.srb && c.srb.id;
+    var found = Object.keys(doc.items).filter(function (k) {
+      var d = doc.items[k];
+      return (doi && d.DOI && String(d.DOI).toLowerCase() === doi) || (c.PMID && d.PMID && String(d.PMID) === String(c.PMID)) || (sid && d.srb && d.srb.id === sid);
+    })[0];
+    if (found) return found;
+    var k = S.newKey(6);
+    c.id = k;
+    doc.items[k] = c;
+    doc.docOnly = doc.docOnly || {};
+    doc.docOnly[k] = true;
+    return k;
+  }
+
+  /** Llegan del Buscador las referencias validadas: a la biblioteca del documento (y a la personal si se marcó) y conversión. */
+  function receiveFromBuscador(r) {
+    var items = (r.items || []).filter(Boolean);
+    if (!items.length) { convMsgB("El Buscador no ha enviado ninguna referencia validada.", "warn"); return; }
+    var keys = items.map(function (it) {
+      if (r.personal) { var k = S.addItems([it], doc.items).keys[0]; addToDoc([k]); return k; }
+      return addDocOnly(it);
+    });
+    if (r.personal) {
+      var refs = {};
+      items.forEach(function (it, i) { var n = it.srb && it.srb.source && parseInt(it.srb.source.manuscriptRef, 10); if (n && keys[i]) refs[keys[i]] = n; });
+      S.createCollection(r.name || "Referencias del manuscrito", keys.filter(function (k, i, a) { return k && a.indexOf(k) === i; }),
+        { manuscript: { tool: "buscador", refs: refs, imported: new Date().toISOString() } });
+    }
+    saveDoc();
+    status(plural(items.length, "referencia recibida", "referencias recibidas") + " del Buscador" + (r.personal ? " (también en tu biblioteca)" : "") + ". Convirtiendo citas…", "", true);
+    conv.name = r.name || "Referencias del manuscrito";
+    conv.fromFile = false; conv.fromBuscador = true;
+    conv.entries = items.map(function (it, i) { var c = JSON.parse(JSON.stringify(it)); return { key: keys[i], item: c }; });
+    // el documento puede haber cambiado mientras se buscaba: se vuelve a leer
+    adapter.readForConversion().then(function (parsed) {
+      conv.parsed = parsed;
+      conv.plan = CV.plan(parsed, conv.entries, convDeps());
+      var p = conv.plan;
+      if (!p.mode || !p.citations.length) { conv.step = "choose"; renderConvert(); convMsgB("Las referencias están en la biblioteca del documento, pero no he encontrado citas escritas a mano en el texto.", "warn"); return; }
+      conv.format = "manuscript";
+      conv.replaceBib = !!(p.bibliography && p.bibliography.complete);
+      var safe = p.citations.filter(function (c) { return c.state === "safe" && c.keys.length; });
+      if (!safe.length) { conv.filter = "review"; conv.step = "review"; renderConvert(); return; }
+      conv.pendingReview = p.citations.length - safe.length;
+      setView("convert");
+      return applyConvert(safe);
+    }).catch(function (e) { status("No se pudo convertir: " + errMsg(e), "error"); });
+  }
+
+  /** Después de convertir de golpe: revisar las citas que quedaron como texto. */
+  function reviewRemaining() {
+    var kind = conv.plan && conv.plan.kind;
+    adapter.readForConversion().then(function (parsed) {
+      conv.parsed = parsed;
+      conv.plan = CV.plan(parsed, conv.entries, Object.assign(convDeps(), { kind: kind, remaining: true }));
+      conv.preview = null;
+      conv.filter = "review";
+      conv.step = conv.plan.citations.length ? "review" : "choose";
+      renderConvert();
+    });
   }
 
   function convMsg(html, kind) { var m = $("cvMsg"); if (m) m.innerHTML = "<p class='" + (kind || "hint") + "'>" + html + "</p>"; }
@@ -1326,7 +1441,11 @@
         var r = S.addItems([it], doc.items);
         keyMap[e.key] = r.keys[0];
         if (r.existing) adoptInto(r.keys[0], it);
-      } else { keyMap[e.key] = e.key; adoptInto(e.key, it); }
+      } else {
+        keyMap[e.key] = e.key;
+        if (S.getItem(e.key)) adoptInto(e.key, it);
+        else if (doc.items[e.key]) { var dc = cleanItem(it); dc.id = e.key; doc.items[e.key] = dc; }
+      }
     });
     var realKeys = conv.entries.map(function (e) { return keyMap[e.key]; }).filter(Boolean);
     if (conv.fromFile) {
@@ -1455,7 +1574,10 @@
         li(r.refChanges, function (x) { return "Referencia <b>" + x.from + "</b> → <b>" + x.to + "</b> · " + esc(x.label); }) +
         "<details><summary>" + plural(r.changes.length, "cita cambia", "citas cambian") + " de número</summary>" +
         li(r.changes, function (x) { return "…" + esc(x.before) + " «" + esc(x.from) + "» → «" + esc(x.to) + "»"; }) + "</details>" : (conv.plan.mode === "number" ? "<p class='hint'>Sin cambios de numeración.</p>" : "")) +
+      (conv.pendingReview ? "<p class='warn'>" + plural(conv.pendingReview, "cita se ha dejado como texto porque hay que revisarla", "citas se han dejado como texto porque hay que revisarlas") +
+        " (paréntesis dudosos, números sin referencia…).</p><div class='row'><button class='secondary' id='cvRest'>Revisar las que faltan</button></div>" : "") +
       "<div class='row'><button class='secondary' id='cvRevert'>Revertir la conversión</button><button class='primary' id='cvDone'>Hecho</button></div></div>";
+    if ($("cvRest")) $("cvRest").onclick = function () { conv.pendingReview = 0; reviewRemaining(); };
     $("cvRevert").onclick = revertConvert;
     $("cvDone").onclick = function () { conv = null; setView("cite"); };
   }
@@ -1626,7 +1748,7 @@
       var p = E.PRESETS.filter(function (x) { return x.id === b.getAttribute("data-preset"); })[0];
       setIntext(p.cfg);
     });
-    var fineMap = { fPunct: "punct", fMode: "mode", fEnclose: "enclose", fNumSep: "numSep", fDash: "dash", fAyInner: "ayInner", fMultiSep: "multiSep", fEtAl: "etAl", fAnd: "and" };
+    var fineMap = { fMode: "mode", fEnclose: "enclose", fNumSep: "numSep", fDash: "dash", fAyInner: "ayInner", fMultiSep: "multiSep", fEtAl: "etAl", fAnd: "and" };
     Object.keys(fineMap).forEach(function (id) { $(id).onchange = function () { var p = {}; p[fineMap[id]] = this.value; setIntext(p); }; });
     $("fEtAlMin").onchange = function () { setIntext({ etAlMin: parseInt(this.value, 10) }); };
     $("fSup").onchange = function () { setIntext({ sup: this.checked }); };
@@ -1720,6 +1842,7 @@
       doc.bibliography = d.bibliography || [];
       doc.linked = d.linked !== false;
       doc.conversion = d.conversion || null;
+      doc.docOnly = d.docOnly || {};
       var last = S.getPref("lastConfig", null);
       var conf = d.config || JSON.parse(JSON.stringify(last || DEFAULT_CONFIG));
       // configuración de la versión 1 (estilos CSL)
@@ -1730,11 +1853,15 @@
       conf.bib = Object.assign({}, DEFAULT_CONFIG.bib, conf.bib || {});
       doc.config = conf;
       state.citeScope = Object.keys(doc.items).length ? "doc" : "all";
-      var merged = S.mergeFromDocument(doc.items);
+      // lo que entró «solo en el documento» (Buscador sin «guardar en mi biblioteca») no pasa a la biblioteca personal
+      var toMerge = {};
+      Object.keys(doc.items).forEach(function (k) { if (!(doc.docOnly && doc.docOnly[k])) toMerge[k] = doc.items[k]; });
+      var merged = S.mergeFromDocument(toMerge);
       bind();
       if (window.CitadorSync) {
         window.CitadorSync.mount($("acctBox"));
         S.onChange(function (origin) {
+          renderUsage();
           if (origin !== "remote") return;
           renderCiteList(); renderLibList();
           if (state.view === "format") renderStyles();
