@@ -69,6 +69,26 @@ Reconoce [1], (1), superíndices, ¹²³, rangos y listas, en el texto, tablas y
 (las notas al pie, solo en las versiones de Word que dejan editarlas desde un complemento, como
 Microsoft 365 actualizado; si no, el Citador avisa y las deja como texto). También autor-año.
 
+Artículos retractados:
+- Las referencias retractadas salen en rojo (y tachadas) en la biblioteca, al citar y en la cita
+  seleccionada; las que tienen una expresión de preocupación, en ámbar. Si vas a citar una
+  retractada, el Citador te pide confirmación.
+- Al importar por PMID o DOI se comprueba en PubMed y Crossref. Lo que viene del Buscador ya trae
+  la comprobación.
+- Antes de enviar el manuscrito: Biblioteca > «Volver a comprobar las referencias». Repasa todas
+  las referencias citadas en el documento y avisa de las retractadas, marcando como «nueva» la que
+  no lo estaba cuando la añadiste. Solo se envían los PMID y DOI. La fecha de la última
+  comprobación queda guardada en el documento.
+
+Buscador de referencias:
+- «Crear a mano» queda marcado con la etiqueta «✎ Creada a mano» junto al estado; los candidatos
+  aparecen atenuados con el aviso de que no se usa ninguno.
+- Propone el tipo según lo que hay escrito: capítulo de libro (con el libro, los editores, la
+  edición y las páginas aparte), libro (edición aparte), tesis («[tesis doctoral]»,
+  «[dissertation]»), guía (código como «NICE guideline NG203» aparte), abstract de congreso
+  (suplemento y código de abstract) e informe cuando no hay DOI ni estructura de revista. Si no
+  está en PubMed ni en Crossref, la deja preparada a partir del manuscrito para revisarla.
+
 Espacio de la biblioteca (pantalla Biblioteca del panel y barra lateral de la aplicación web):
 - Mi biblioteca personal se guarda en el navegador, que admite unos 5 MB. Verás cuántas
   referencias hay, cuánto ocupan y qué parte del espacio usan. Aviso ámbar al 70 % y rojo al

@@ -92,6 +92,12 @@
           <button class="primary" id="btnConvert">Convertir citas del documento…</button>
         </div>
         <div class="block">
+          <h2>Antes de enviar el manuscrito</h2>
+          <p class="hint">Un artículo puede retractarse meses después de citarlo. Repasa en PubMed y Crossref todas las referencias citadas en el documento y avisa de las retractadas o con expresión de preocupación. Solo se envían los PMID y DOI.</p>
+          <button class="secondary" id="btnRecheck">Volver a comprobar las referencias</button>
+          <p class="hint" id="qcLast"></p>
+        </div>
+        <div class="block">
           <input id="libQ" type="search" class="field" placeholder="Filtrar por autor, título, año, PMID…" aria-label="Filtrar">
           <ul class="reflist manage" id="libList"></ul>
           <div class="row end">

@@ -177,6 +177,7 @@
       if (s.publisherlocation) item["publisher-place"] = s.publisherlocation;
     }
     if (s.lang && s.lang[0] && s.lang[0] !== "eng") item.language = s.lang[0];
+    if ((s.pubtype || []).indexOf("Retracted Publication") >= 0) setQC(item, { retracted: true, retractionNote: "Marcado en PubMed como «Retracted Publication»" }, "PubMed");
     return item;
   }
 
@@ -214,6 +215,17 @@
     }, Promise.resolve()).then(function () { return { items: all, missing: missing }; });
   }
 
+  /** PubMed por PMID con la comprobación de retracciones (al importar). */
+  function fetchPubmedChecked(pmids) {
+    return fetchPubmed(pmids).then(function (r) {
+      if (!r.items.length) return r;
+      return fetchPubmedFlags(r.items.map(function (it) { return it.PMID; })).then(function (fl) {
+        r.items.forEach(function (it) { var f = fl[it.PMID]; if (f) setQC(it, f, "PubMed"); });
+        return r;
+      }, function () { return r; });   // si falla la comprobación, la importación sigue
+    });
+  }
+
   /** Búsqueda en PubMed: devuelve {count, items} */
   function searchPubmed(term, max) {
     var url = EUTILS + "esearch.fcgi?db=pubmed&retmode=json&tool=citador&sort=relevance&retmax=" + (max || 20) +
@@ -221,7 +233,7 @@
     return fetchJSON(url).then(function (j) {
       var ids = (j.esearchresult && j.esearchresult.idlist) || [];
       var count = parseInt((j.esearchresult && j.esearchresult.count) || "0", 10);
-      return fetchPubmed(ids).then(function (r) {
+      return fetchPubmedChecked(ids).then(function (r) {
         // conservar el orden de relevancia
         var byId = {};
         r.items.forEach(function (it) { byId[it.PMID] = it; });
@@ -275,6 +287,8 @@
     if (m.edition) item.edition = String(m.edition);
     item.DOI = m.DOI;
     if (m.type === "posted-content") item.genre = "Preprint";
+    var fl = crossrefFlags(m);
+    if (fl.retracted || fl.concern) setQC(item, fl, "Crossref");
     return item;
   }
 
@@ -304,10 +318,126 @@
     }, Promise.resolve()).then(function () { return { items: items, missing: missing }; });
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Retracciones y expresiones de preocupación (PubMed y Crossref)
+  // Se guardan en item.srb.qc: {retracted, retractionNote, concern, checkedAt, checkedWith}, el mismo
+  // sitio en el que las deja el Buscador de referencias.
+  // ---------------------------------------------------------------------------
+  function setQC(item, f, source) {
+    var srb = item.srb && typeof item.srb === "object" ? item.srb : (item.srb = {});
+    var qc = srb.qc = Object.assign({}, srb.qc || {});
+    if (f.retracted) { qc.retracted = true; if (f.retractionNote) qc.retractionNote = f.retractionNote; }
+    else if (f.checked) { qc.retracted = false; delete qc.retractionNote; }
+    if (f.concern) qc.concern = f.concern;
+    else if (f.checked) delete qc.concern;
+    if (f.checked || f.retracted || f.concern) { qc.checkedAt = new Date().toISOString(); qc.checkedWith = source || qc.checkedWith; }
+    return qc;
+  }
+
+  function crossrefFlags(m) {
+    var upd = (m && m["updated-by"]) || [];
+    var out = {};
+    upd.forEach(function (u) {
+      var t = String(u.type || "");
+      if (/retraction|withdrawal|removal/i.test(t) && !out.retracted) {
+        out.retracted = true;
+        out.retractionNote = "Crossref: " + t + (u.DOI ? " (" + u.DOI + ")" : "") + (u.source === "retraction-watch" ? " · Retraction Watch" : "");
+      }
+      if (/expression.of.concern/i.test(t) && !out.concern) out.concern = "Crossref: " + t + (u.DOI ? " (" + u.DOI + ")" : "");
+    });
+    return out;
+  }
+
+  function xmlText(el, sel) { var e = el && el.querySelector(sel); return e ? e.textContent.trim() : ""; }
+
+  /** Lee el XML de efetch: {pmid: {retracted, retractionNote, concern}}. */
+  function pubmedFlagsFromXml(xml) {
+    var out = {};
+    var d = new DOMParser().parseFromString(xml, "application/xml");
+    Array.prototype.forEach.call(d.querySelectorAll("PubmedArticle"), function (a) {
+      var pmid = xmlText(a, "MedlineCitation > PMID");
+      if (!pmid) return;
+      var types = Array.prototype.map.call(a.querySelectorAll("PublicationTypeList > PublicationType"), function (e) { return e.textContent.trim(); });
+      var cc = Array.prototype.slice.call(a.querySelectorAll("CommentsCorrections"));
+      var retr = cc.filter(function (c) { return c.getAttribute("RefType") === "RetractionIn"; })[0];
+      var eoc = cc.filter(function (c) { return c.getAttribute("RefType") === "ExpressionOfConcernIn"; })[0];
+      var f = { checked: true };
+      if (types.indexOf("Retracted Publication") >= 0 || retr) {
+        f.retracted = true;
+        f.retractionNote = retr ? "PubMed: Retraction in " + xmlText(retr, "RefSource") : "Marcado en PubMed como «Retracted Publication»";
+      }
+      if (eoc) f.concern = "PubMed: Expression of concern in " + xmlText(eoc, "RefSource");
+      out[pmid] = f;
+    });
+    return out;
+  }
+
+  function fetchText(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+      return r.text();
+    });
+  }
+
+  function fetchPubmedFlags(pmids) {
+    var out = {};
+    return chunk(pmids, 150).reduce(function (p, b) {
+      return p.then(function () {
+        return fetchText(EUTILS + "efetch.fcgi?db=pubmed&retmode=xml&tool=citador&id=" + b.join(",")).then(function (xml) {
+          var f = pubmedFlagsFromXml(xml);
+          Object.keys(f).forEach(function (k) { out[k] = f[k]; });
+        });
+      });
+    }, Promise.resolve()).then(function () { return out; });
+  }
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /**
+   * Comprueba en PubMed (por PMID) y en Crossref (por DOI) si cada referencia está retractada o tiene
+   * una expresión de preocupación. Solo se envían los identificadores.
+   * list: [{key, item}] · opts.onProgress(hechas, total)
+   * Devuelve [{key, status: "ok"|"noid"|"error", retracted, retractionNote, concern, sources[]}].
+   */
+  function checkRetractions(list, opts) {
+    opts = opts || {};
+    var res = list.map(function (x) { return { key: x.key, status: "noid", sources: [], errors: 0 }; });
+    var byPmid = {};
+    list.forEach(function (x, i) { if (x.item && x.item.PMID) (byPmid[String(x.item.PMID)] = byPmid[String(x.item.PMID)] || []).push(i); });
+    var withDoi = [];
+    list.forEach(function (x, i) { var d = x.item && normalizeDOI(x.item.DOI); if (d) withDoi.push({ i: i, doi: d }); });
+    var total = (Object.keys(byPmid).length ? 1 : 0) + withDoi.length, done = 0;
+    function tick() { done++; if (opts.onProgress) opts.onProgress(done, total); }
+    function merge(i, f, src) {
+      var r = res[i];
+      r.status = "ok";
+      r.sources.push(src);
+      if (f.retracted && !r.retracted) { r.retracted = true; r.retractionNote = f.retractionNote; }
+      if (f.concern && !r.concern) r.concern = f.concern;
+    }
+    function fail(i) { var r = res[i]; r.errors++; if (!r.sources.length) r.status = "error"; }
+    var pmids = Object.keys(byPmid);
+    var p = !pmids.length ? Promise.resolve() : fetchPubmedFlags(pmids).then(function (fl) {
+      pmids.forEach(function (pm) { byPmid[pm].forEach(function (i) { if (fl[pm]) merge(i, fl[pm], "PubMed"); else fail(i); }); });
+    }, function () { pmids.forEach(function (pm) { byPmid[pm].forEach(fail); }); }).then(function () { if (pmids.length) tick(); });
+    return withDoi.reduce(function (p, x) {
+      return p.then(function () {
+        var enc = encodeURIComponent(x.doi).replace(/%2F/g, "/");
+        return fetchJSON("https://api.crossref.org/works/" + enc).then(function (j) {
+          merge(x.i, crossrefFlags(j && j.message), "Crossref");
+        }, function (e) {
+          // DOI que no es de Crossref (DataCite): no cuenta como error si PubMed ya lo comprobó
+          fail(x.i);
+        }).then(function () { tick(); return wait(opts.gap == null ? 120 : opts.gap); });
+      });
+    }, p).then(function () { return res; });
+  }
+
   /** Importa todo lo que se haya pegado (PMID y DOI mezclados). */
   function fetchIdentifiers(text) {
     var ids = parseIdentifiers(text);
-    return fetchPubmed(ids.pmids).then(function (pm) {
+    return fetchPubmedChecked(ids.pmids).then(function (pm) {
       return fetchDOIs(ids.dois).then(function (dr) {
         return { items: pm.items.concat(dr.items), missing: pm.missing.concat(dr.missing), other: ids.other };
       });
@@ -705,6 +835,11 @@
     pubmedSummaryToCSL: pubmedSummaryToCSL,
     crossrefToCSL: crossrefToCSL,
     fetchPubmed: fetchPubmed,
+    fetchPubmedChecked: fetchPubmedChecked,
+    checkRetractions: checkRetractions,
+    pubmedFlagsFromXml: pubmedFlagsFromXml,
+    crossrefFlags: crossrefFlags,
+    setQC: setQC,
     searchPubmed: searchPubmed,
     fetchDOI: fetchDOI,
     fetchIdentifiers: fetchIdentifiers,

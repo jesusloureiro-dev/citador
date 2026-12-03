@@ -136,6 +136,50 @@
     if (vol) parts.push(vol);
     return parts.join(". ");
   }
+  // ---------------------------------------------------------------------------
+  // Retracciones (srb.qc, lo deja el Buscador, la importación por PMID/DOI y «Volver a comprobar»)
+  // ---------------------------------------------------------------------------
+  function qcOfItem(it) { return (it && it.srb && it.srb.qc) || null; }
+  /** Estado de una referencia: la comprobación más reciente entre la copia del documento y la de la biblioteca. */
+  function qcFor(key, it) {
+    var c = [qcOfItem(it), qcOfItem(doc.items[key]), qcOfItem(S.getItem(key))].filter(Boolean);
+    if (!c.length) return {};
+    var dated = c.filter(function (q) { return q.checkedAt; }).sort(function (a, b) { return String(b.checkedAt).localeCompare(String(a.checkedAt)); });
+    if (dated.length) return dated[0];
+    return c.filter(function (q) { return q.retracted || q.concern; })[0] || c[0];
+  }
+  function qcBadge(q, long) {
+    if (!q) return "";
+    if (q.retracted) return "<div class='qc qc-retracted'>⚠ Retractada" + (long && q.retractionNote ? ". " + esc(q.retractionNote) : "") + "</div>";
+    if (q.concern) return "<div class='qc qc-concern'>⚠ Expresión de preocupación" + (long ? ". " + esc(q.concern) : "") + "</div>";
+    return "";
+  }
+  function fmtDay(iso) {
+    try { return new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return String(iso).slice(0, 10); }
+  }
+
+  /** Guarda el resultado de una comprobación en la copia del documento y en la de la biblioteca personal. */
+  function applyQC(key, f, source) {
+    var changed = false;
+    if (doc.items[key]) { I.setQC(doc.items[key], f, source); changed = true; }
+    var li = S.getItem(key);
+    if (li) { var c = JSON.parse(JSON.stringify(li)); I.setQC(c, f, source); S.putItem(key, c); }
+    return changed;
+  }
+  /** Al importar algo que ya estaba: se actualiza su aviso con lo que acaba de decir PubMed o Crossref. */
+  function refreshQC(items, keys) {
+    var touched = false;
+    keys.forEach(function (k) {
+      var have = itemFor(k); if (!have) return;
+      var it = items.filter(function (x) {
+        return (x.PMID && have.PMID && String(x.PMID) === String(have.PMID)) || (x.DOI && have.DOI && I.normalizeDOI(x.DOI) === I.normalizeDOI(have.DOI));
+      })[0];
+      var q = qcOfItem(it);
+      if (q && q.checkedAt) { if (applyQC(k, { checked: true, retracted: !!q.retracted, retractionNote: q.retractionNote, concern: q.concern }, q.checkedWith)) touched = true; }
+    });
+    if (touched) saveDoc();
+  }
+
   function idLine(it) {
     if (it.PMID) return "PMID " + it.PMID;
     if (it.DOI) return "doi " + it.DOI;
@@ -286,9 +330,19 @@
   // ---------------------------------------------------------------------------
   // Insertar citas
   // ---------------------------------------------------------------------------
-  function insertSelected(keys) {
+  function insertSelected(keys, confirmed) {
     keys = (keys || state.selected).slice();
     if (!keys.length) return;
+    var bad = confirmed ? [] : keys.filter(function (k) { var q = qcFor(k, itemFor(k)); return q.retracted; });
+    if (bad.length) {
+      confirmDlg(bad.length === 1 ? "Referencia retractada" : "Referencias retractadas",
+        "<div class='qcwarn'>" + bad.map(function (k) {
+          var it = itemFor(k) || {}, q = qcFor(k, it);
+          return "<p><strong>" + esc(authorsShort(it)) + ".</strong> " + esc(it.title || "") + "</p><p class='small'>" + esc(q.retractionNote || "Marcada como retractada") + "</p>";
+        }).join("") + "</div><p>Citar un artículo retractado solo tiene sentido si es para hablar de la retracción.</p>",
+        "Citar de todos modos", true).then(function (ok) { if (ok) insertSelected(keys, true); });
+      return;
+    }
     addToDoc(keys);
     if (state.currentCite && doc.cites[state.currentCite]) { addToCite(state.currentCite, keys); return; }
     var cid = S.newKey(5);
@@ -358,13 +412,14 @@
       else a.push("<button class='linkbtn danger' data-act='del' data-key='" + key + "'>Eliminar</button>");
       actions = "<div class='rowactions'>" + a.join("") + "</div>";
     }
-    return "<li class='ref" + (selIdx >= 0 ? " is-sel" : "") + "' data-key='" + key + "' tabindex='0'>" +
+    var q = qcFor(key, it);
+    return "<li class='ref" + (selIdx >= 0 ? " is-sel" : "") + (q.retracted ? " is-retracted" : q.concern ? " is-concern" : "") + "' data-key='" + key + "' tabindex='0'>" +
       (opts && opts.manage ? "" : "<span class='pick' aria-hidden='true'>" + (selIdx >= 0 ? selIdx + 1 : "") + "</span>") +
       "<div class='refbody'>" +
       "<div class='ref-auth'>" + esc(authorsShort(it)) + docTag + "</div>" +
       "<div class='ref-title'>" + esc(it.title || "(sin título)") + "</div>" +
       "<div class='ref-src'>" + esc(sourceLine(it)) + (idLine(it) ? " <span class='muted'>" + esc(idLine(it)) + "</span>" : "") + "</div>" +
-      actions + "</div></li>";
+      qcBadge(q, !!(opts && opts.manage)) + actions + "</div></li>";
   }
 
   var MAX_ROWS = 150;
@@ -465,7 +520,12 @@
       if (res.added) msg.push(plural(res.added, "referencia añadida", "referencias añadidas"));
       if (res.existing) msg.push(res.existing === 1 ? "1 ya estaba en tu biblioteca" : res.existing + " ya estaban en tu biblioteca");
       if (r.missing.length) msg.push("no encontrado: " + r.missing.join(", "));
-      status(msg.join("; ") || "Sin resultados", r.missing.length ? "error" : "ok");
+      var nRet = r.items.filter(function (it) { var q = qcOfItem(it); return q && q.retracted; }).length;
+      var nEoc = r.items.filter(function (it) { var q = qcOfItem(it); return q && !q.retracted && q.concern; }).length;
+      if (res.existing) refreshQC(r.items, res.keys);
+      if (nRet) msg.unshift("⚠ " + (nRet === 1 ? "1 retractada" : nRet + " retractadas"));
+      if (nEoc) msg.unshift("⚠ " + (nEoc === 1 ? "1 con expresión de preocupación" : nEoc + " con expresión de preocupación"));
+      status(msg.join("; ") || "Sin resultados", r.missing.length || nRet || nEoc ? "error" : "ok", !!(nRet || nEoc));
       if (thenCite && res.keys.length) {
         state.q = ""; $("q").value = "";
         state.selected = res.keys;
@@ -490,7 +550,7 @@
       var html = "<div class='pm-head'><span>PubMed: " + r.count.toLocaleString("es-ES") + " resultados" + (r.count > 20 ? " (los 20 más relevantes)" : "") + "</span><button class='linkbtn' id='pmClose'>Cerrar</button></div>";
       html += "<ul class='reflist pm'>" + r.items.map(function (it, i) {
         return "<li class='ref'><div class='refbody'><div class='ref-auth'>" + esc(authorsShort(it)) + "</div><div class='ref-title'>" + esc(it.title) +
-          "</div><div class='ref-src'>" + esc(sourceLine(it)) + " <span class='muted'>PMID " + esc(it.PMID) + "</span></div>" +
+          "</div><div class='ref-src'>" + esc(sourceLine(it)) + " <span class='muted'>PMID " + esc(it.PMID) + "</span></div>" + qcBadge(qcOfItem(it), true) +
           "<div class='rowactions'><button class='linkbtn strong' data-pm='" + i + "' data-act='cite'>Citar</button><button class='linkbtn' data-pm='" + i + "' data-act='add'>Añadir</button></div></div></li>";
       }).join("") + "</ul>";
       if (!r.items.length) html += "<p class='muted pad'>Sin resultados. Prueba con otras palabras.</p>";
@@ -644,6 +704,7 @@
 
   function renderLibList() {
     renderUsage();
+    renderQCBox();
     renderLibScope();
     var items = scopeItems(state.libScope);
     var keys = sortedKeys(items, "recent").filter(function (k) { return matches(items[k], state.libQ); });
@@ -753,7 +814,7 @@
     var it = { type: f.type.value };
     if (base._added) it._added = base._added;
     var au = textToNames(f.authors.value); if (au.length) it.author = au;
-    var ed = textToNames(f.editors.value); if (ed.length && it.type === "chapter") it.editor = ed;
+    var ed = textToNames(f.editors.value); if (ed.length && (it.type === "chapter" || it.type === "book")) it.editor = ed;
     it.title = f.title.value.trim();
     function set(k, v) { v = String(v || "").trim(); if (v) it[k] = v; }
     set("container-title", f.container.value);
@@ -765,7 +826,7 @@
     set("edition", f.edition.value); set("publisher", f.publisher.value); set("publisher-place", f.place.value);
     set("DOI", I.normalizeDOI(f.DOI.value) || f.DOI.value); set("PMID", f.PMID.value); set("URL", f.URL.value);
     if (f.accessed.value) it.accessed = I.parseDate(f.accessed.value);
-    ["abstract", "ISSN", "ISBN", "PMCID", "language", "genre", "srb", "note", "event-title", "event-place", "event-date", "keyword"].forEach(function (k) { if (base[k]) it[k] = base[k]; });
+    ["abstract", "ISSN", "ISBN", "PMCID", "language", "genre", "srb", "note", "event-title", "event-place", "event-date", "keyword", "number", "collection-title"].forEach(function (k) { if (base[k]) it[k] = base[k]; });
     if (!it.title) { f.title.focus(); return; }
     if (editingKey) {
       S.putItem(editingKey, it);
@@ -809,6 +870,9 @@
     $("editList").innerHTML = data.ids.map(function (k) {
       var it = items[k];
       var lab = it ? esc(E.authorLabel(it, E.normalizeIntext(cfg().intext)) + ", " + E.yearOf(it, "s.f.")) : "<span class='error'>referencia desconocida</span>";
+      var q = it ? qcFor(k, it) : {};
+      if (q.retracted) lab = "<span class='qc-inline qc-retracted' title='" + esc(q.retractionNote || "Retractada") + "'>⚠ Retractada</span> " + lab;
+      else if (q.concern) lab = "<span class='qc-inline qc-concern' title='" + esc(q.concern) + "'>⚠</span> " + lab;
       var num = state.numbers[k] && cfg().intext.mode !== "author-year" ? "<span class='num'>" + state.numbers[k] + "</span>" : "";
       return "<li data-key='" + k + "'>" + num + "<span class='who' title='" + esc(it ? it.title : "") + "'>" + lab + "</span>" +
         "<input class='loc' data-key='" + k + "' placeholder='p. 12' value='" + esc((data.loc || {})[k] || "") + "' aria-label='Página o localizador'>" +
@@ -995,6 +1059,66 @@
     var docIds = orderFromNumbers().slice(0, 4);
     docIds.forEach(function (k) { var it = itemFor(k); if (it) out.push(it); });
     return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Volver a comprobar las referencias (retracciones), pensado para antes de enviar el manuscrito
+  // ---------------------------------------------------------------------------
+  function renderQCBox() {
+    var el = $("qcLast"); if (!el) return;
+    var c = doc.qcCheck;
+    el.innerHTML = c && c.at ? "Última comprobación: " + esc(fmtDay(c.at)) + " · " + plural(c.checked || 0, "referencia", "referencias") +
+      (c.retracted ? " · <span class='qc-retracted strong'>" + plural(c.retracted, "retractada", "retractadas") + "</span>" : "") +
+      (c.concern ? " · <span class='qc-concern strong'>" + c.concern + " con expresión de preocupación</span>" : "") : "Aún no se han comprobado las referencias de este documento.";
+  }
+
+  function recheckRefs() {
+    var cited = Object.keys(state.inDoc).filter(function (k) { return state.inDoc[k]; });
+    var keys = cited.length ? cited : Object.keys(doc.items);
+    if (!keys.length) { status("Este documento aún no tiene referencias.", "error"); return Promise.resolve(); }
+    keys.sort(function (a, b) { return (state.numbers[a] || 1e9) - (state.numbers[b] || 1e9); });
+    var list = keys.map(function (k) { return { key: k, item: itemFor(k) }; }).filter(function (x) { return x.item; });
+    var before = {};
+    list.forEach(function (x) { var q = qcFor(x.key, x.item); before[x.key] = { retracted: !!q.retracted, concern: !!q.concern }; });
+    var btn = $("btnRecheck");
+    if (btn) btn.disabled = true;
+    status("Comprobando " + plural(list.length, "referencia", "referencias") + " en PubMed y Crossref…", "", true);
+    return I.checkRetractions(list, {
+      onProgress: function (d, t) { status("Comprobando en PubMed y Crossref… " + d + " de " + t, "", true); }
+    }).then(function (res) {
+      var ret = [], eoc = [], noid = [], err = [], ok = 0;
+      res.forEach(function (r) {
+        var it = itemFor(r.key);
+        if (r.status === "noid") { noid.push(r.key); return; }
+        if (r.status === "error") { err.push(r.key); return; }
+        ok++;
+        applyQC(r.key, { checked: true, retracted: !!r.retracted, retractionNote: r.retractionNote, concern: r.concern }, r.sources.join(" + "));
+        if (r.retracted) ret.push({ key: r.key, note: r.retractionNote, isNew: !before[r.key].retracted });
+        else if (r.concern) eoc.push({ key: r.key, note: r.concern, isNew: !before[r.key].concern });
+      });
+      doc.qcCheck = { at: new Date().toISOString(), checked: ok, retracted: ret.length, concern: eoc.length };
+      saveDoc();
+      status(ret.length ? "⚠ " + plural(ret.length, "referencia retractada", "referencias retractadas") : "Comprobación terminada", ret.length ? "error" : "ok");
+      renderCiteList(); renderLibList(); renderQCBox(); renderEditPanel();
+      function line(k, note, isNew) {
+        var it = itemFor(k) || {};
+        var n = state.numbers[k] && cfg().intext.mode !== "author-year" ? "<span class='num'>" + state.numbers[k] + "</span> " : "";
+        return "<li>" + n + "<strong>" + esc(authorsShort(it)) + ".</strong> " + esc(it.title || "") + (isNew ? " <span class='qcnew'>nueva</span>" : "") +
+          (note ? "<div class='small muted'>" + esc(note) + "</div>" : "") + "</li>";
+      }
+      var html = "<p>" + plural(ok, "referencia comprobada", "referencias comprobadas") + " de " + list.length + (cited.length ? " citadas" : "") + " en el documento.</p>";
+      if (ret.length) html += "<div class='qcwarn'><p><strong>Retractadas (" + ret.length + ")</strong>" + (ret.some(function (x) { return x.isNew; }) ? " · «nueva»: no estaba marcada cuando se añadió" : "") + "</p><ul class='qclist'>" +
+        ret.map(function (x) { return line(x.key, x.note, x.isNew); }).join("") + "</ul></div>";
+      if (eoc.length) html += "<div class='qcwarn concern'><p><strong>Con expresión de preocupación (" + eoc.length + ")</strong></p><ul class='qclist'>" +
+        eoc.map(function (x) { return line(x.key, x.note, x.isNew); }).join("") + "</ul></div>";
+      if (!ret.length && !eoc.length && ok) html += "<p class='okline'>✓ Ninguna está retractada ni tiene una expresión de preocupación.</p>";
+      if (noid.length) html += "<p class='small'><strong>Sin PMID ni DOI (" + noid.length + "):</strong> no se pueden comprobar. Revísalas a mano.</p><ul class='qclist small'>" + noid.map(function (k) { return line(k); }).join("") + "</ul>";
+      if (err.length) html += "<p class='small error'><strong>No se han podido comprobar (" + err.length + ")</strong> por un problema de conexión o porque PubMed o Crossref no las encuentran. Vuelve a intentarlo más tarde.</p><ul class='qclist small'>" + err.map(function (k) { return line(k); }).join("") + "</ul>";
+      html += "<p class='hint'>Solo se envían a PubMed y Crossref los PMID y DOI de las referencias; el texto del documento no sale del equipo.</p>";
+      return showDlg("Comprobación de las referencias", html, []);
+    }).catch(function (e) {
+      status("No se pudo hacer la comprobación: " + errMsg(e), "error");
+    }).then(function () { if (btn) btn.disabled = false; });
   }
 
   // ---------------------------------------------------------------------------
@@ -1732,6 +1856,7 @@
     });
     $("btnExport").onclick = exportScope;
     if ($("btnConvert")) $("btnConvert").onclick = openConvert;
+    if ($("btnRecheck")) $("btnRecheck").onclick = recheckRefs;
     if ($("cvBack")) $("cvBack").onclick = function () { conv = null; setView("library"); };
     if ($("cvSafe")) $("cvSafe").onclick = function () { convertNow("safe"); };
     if ($("cvSel")) $("cvSel").onclick = function () { convertNow("selected"); };
@@ -1843,6 +1968,7 @@
       doc.linked = d.linked !== false;
       doc.conversion = d.conversion || null;
       doc.docOnly = d.docOnly || {};
+      doc.qcCheck = d.qcCheck || null;
       var last = S.getPref("lastConfig", null);
       var conf = d.config || JSON.parse(JSON.stringify(last || DEFAULT_CONFIG));
       // configuración de la versión 1 (estilos CSL)

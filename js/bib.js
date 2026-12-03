@@ -32,7 +32,9 @@
     { id: "accessed", label: "Fecha de consulta" },
     { id: "event", label: "Congreso" },
     { id: "eventplace", label: "Lugar del congreso" },
-    { id: "genre", label: "Tipo de documento" }
+    { id: "genre", label: "Tipo de documento" },
+    { id: "number", label: "Serie y código (guías, informes)" },
+    { id: "code", label: "Código del abstract" }
   ];
 
   var TYPES = [
@@ -287,6 +289,8 @@
         return formatDate(a, o.accessedForm || "ymd-abbr");
       }
       case "genre": return item.genre || "";
+      case "code": return item.srb && item.srb.code ? String(item.srb.code) : (item.code ? String(item.code) : "");
+      case "number": return item.number ? ((item["collection-title"] ? item["collection-title"] + " " : "") + item.number) : "";
       case "event": return item["event-title"] || item.event || "";
       case "eventplace": return item["event-place"] || "";
       default: return item[f] ? String(item[f]) : "";
@@ -417,7 +421,9 @@
         "book": [el("authors"), el("title", ". "), el("edition", ". ", " ed"), el("place", ". "), el("publisher", ": "), el("year", "; ")],
         "chapter": [el("authors"), el("title", ". "), el("editors", ". In: ", ", editor{s}"), el("container", ". "), el("edition", ". ", " ed"), el("place", ". "), el("publisher", ": "), el("year", "; "), el("pages", ". p. ")],
         "webpage": [el("authors"), el("title", ". ", " [Internet]"), el("container", ". "), el("year", "; "), el("accessed", " [cited ", "]"), el("url", ". Available from: ")],
-        "report": [el("authors"), el("title", ". "), el("place", ". "), el("publisher", ": "), el("year", "; ")]
+        "report": [el("authors"), el("title", ". "), el("place", ". "), el("publisher", ": "), el("year", "; "), el("number", ". (", ")")],
+        "thesis": [el("authors"), el("title", ". "), el("genre", " [", "]"), el("place", ". "), el("publisher", ": "), el("year", "; ")],
+        "paper-conference": [el("authors"), el("title", ". "), el("journal", ". "), el("year", ". "), el("volume", ";"), el("issue", "(", ")"), el("pages", ":"), el("code", ". Abstract "), el("event", ". Presented at: "), el("eventplace", "; "), el("doi", ". ")]
       }
     },
     {
@@ -430,7 +436,7 @@
         "book": [el("authors"), el("title", ". ", "", { i: true }), el("edition", ". ", " ed"), el("publisher", ". "), el("year", "; ")],
         "chapter": [el("authors"), el("title", ". "), el("editors", ". In: ", ", ed{s}"), el("container", ". ", "", { i: true }), el("edition", ". ", " ed"), el("publisher", ". "), el("year", "; "), el("pages", ":")],
         "webpage": [el("authors"), el("title", ". "), el("container", ". "), el("year", ". "), el("accessed", ". Accessed "), el("url", ". ")],
-        "report": [el("authors"), el("title", ". ", "", { i: true }), el("publisher", ". "), el("year", "; ")]
+        "report": [el("authors"), el("title", ". ", "", { i: true }), el("publisher", ". "), el("year", "; "), el("number", ". ")]
       }
     },
     {

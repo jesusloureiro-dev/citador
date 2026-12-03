@@ -216,11 +216,13 @@
   function row(k, it) {
     var sel = !!state.selected[k];
     var on = state.detail === k;
-    return "<li class='ref" + (sel ? " is-sel" : "") + (on ? " is-open" : "") + "' data-key='" + k + "' tabindex='0'>" +
+    var q = (it.srb && it.srb.qc) || {};
+    return "<li class='ref" + (sel ? " is-sel" : "") + (on ? " is-open" : "") + (q.retracted ? " is-retracted" : q.concern ? " is-concern" : "") + "' data-key='" + k + "' tabindex='0'>" +
       "<label class='rowcheck' title='Seleccionar'><input type='checkbox'" + (sel ? " checked" : "") + " data-sel='" + k + "' aria-label='Seleccionar'></label>" +
       "<div class='refbody'><div class='ref-auth'>" + esc(authorsShort(it)) + "</div>" +
       "<div class='ref-title'>" + esc(it.title || "(sin título)") + "</div>" +
-      "<div class='ref-src'>" + esc(sourceLine(it)) + (it.PMID ? " <span class='muted'>PMID " + esc(it.PMID) + "</span>" : it.DOI ? " <span class='muted'>doi " + esc(it.DOI) + "</span>" : "") + "</div></div></li>";
+      "<div class='ref-src'>" + esc(sourceLine(it)) + (it.PMID ? " <span class='muted'>PMID " + esc(it.PMID) + "</span>" : it.DOI ? " <span class='muted'>doi " + esc(it.DOI) + "</span>" : "") + "</div>" +
+      (q.retracted ? "<div class='qc qc-retracted'>⚠ Retractada" + (q.retractionNote ? ". " + esc(q.retractionNote) : "") + "</div>" : q.concern ? "<div class='qc qc-concern'>⚠ Expresión de preocupación. " + esc(q.concern) + "</div>" : "") + "</div></li>";
   }
 
   function renderList() {
@@ -543,7 +545,9 @@
     status(n === 1 ? "Buscando la referencia…" : "Buscando " + n + " referencias…", "", true);
     return I.fetchIdentifiers(text).then(function (r) {
       var res = S.addItems(r.items);
-      afterImport(res, r.missing.length ? "no encontrado: " + r.missing.join(", ") : "");
+      var nRet = r.items.filter(function (it) { return it.srb && it.srb.qc && it.srb.qc.retracted; }).length;
+      afterImport(res, (nRet ? "⚠ " + (nRet === 1 ? "1 retractada" : nRet + " retractadas") + (r.missing.length ? "; " : "") : "") + (r.missing.length ? "no encontrado: " + r.missing.join(", ") : ""));
+      if (nRet) status($("status").textContent, "error", true);
       if (r.missing.length) status($("status").textContent, "error");
       return res;
     }).catch(function (e) { status("No se pudo importar: " + errMsg(e), "error"); });

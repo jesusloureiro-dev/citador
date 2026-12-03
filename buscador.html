@@ -82,6 +82,10 @@ td.st{width:150px}
 .warn{color:var(--no);font-weight:600;font-size:12px}
 .diffcount{font-size:11.5px;color:var(--rev);margin-top:3px}
 .validmark{color:var(--val);font-weight:700}
+.s-manual{background:transparent;color:var(--ink);border:1.5px dashed var(--ink)}
+.cand.unused{opacity:.62}
+.cand.unused:hover{opacity:1}
+.manualnote{border-left:3px solid var(--ink);background:var(--bg);padding:8px 12px;border-radius:0 8px 8px 0;font-size:12.5px;margin:6px 0 8px}
 /* panel de revisión */
 #overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:10}
 #panel{position:fixed;top:0;right:0;bottom:0;width:min(980px,100%);background:var(--panel);box-shadow:var(--shadow);z-index:11;display:none;flex-direction:column}
@@ -331,6 +335,7 @@ function parseRef(raw){
     .replace(/\s*\(?\b(?:Epub|Published online)\b[^.;)]*\)?\.?/ig,"")
     .replace(/\bet al\.,/ig,"et al,")
     .trim();
+  core = preStructure(f, core);
   f.core = core;
 
   const apaY = core.match(/\((\d{4})[a-z]?(?:,[^)]*)?\)\.?/);
@@ -369,10 +374,155 @@ function parseRef(raw){
     }
   }
   if (f.firstPage && f.lastPage) f.lastPage = expandPage(f.firstPage, f.lastPage);
+  if (!SMPC_RE.test(s) && (f.number || GUIDE_RE.test(f.title || s))) f.kind = "guideline";
+  postStructure(f, core, s);
   f.firstAuthor = firstAuthorSurname(f.authors);
-  if (!SMPC_RE.test(s) && GUIDE_RE.test(f.title || s)) f.kind = "guideline";
   if (SMPC_RE.test(s)){ f.kind = "smpc"; const ag = AGENCIES.find(a => a.re.test(s)); if (ag) f.agency = ag.key; }
   return f;
+}
+
+/* -------------------------------------------------------------------------
+ * Estructura de lo que no es un artículo de revista
+ * ------------------------------------------------------------------------- */
+// «12th ed», «2nd edn», «3.ª ed.», «5ª edición», «8th edition»
+const ED_RE = /(?:^|[\s.,;])(\d{1,2})\s?(?:st|nd|rd|th|ª|\.ª|º|a|\.)?\s?(?:ed|edn|edition|edici[oó]n)\b\.?/i;
+// «p. 1023-45», «pp. 12-30»
+const PAGES_RE = /(?:^|[\s.,;])pp?\.\s*([A-Za-z]?\d+)(?:\s*[-–—]\s*([A-Za-z]?\d+))?/;
+// «Philadelphia: Elsevier; 2022», «Boston (MA): Harvard University; 2018», «Madrid: Ministerio de Sanidad, 2021»
+const PUB_RE = /(?:^|[.]\s+|\]\s*\.?\s*)([A-ZÀ-Ý][^.:;\[\]]{1,60}?(?:\s\([A-Za-z .]{2,20}\))?):\s*([^:;\[\]]{2,140}?)\s*[;,]\s*((?:19|20)\d{2})/;
+const EDITORS_RE = /,?\s*(?:\(?\beds?\.?\)?|\beditor(?:es|s)?\b|\bcoords?\.?|\bcoordinador(?:es|as?)?\b|\bdirector(?:es)?\b)\.?\s*$/i;
+const THESIS_RE = /\[\s*((?:tesis|thesis|dissertation|disertaci[oó]n|tesina|trabajo (?:de )?fin de (?:grado|m[aá]ster))[^\]]*)\]|\b(tesis doctoral|doctoral (?:thesis|dissertation)|ph\.?\s?d\.? (?:thesis|dissertation)|master'?s thesis|tesis de m[aá]ster|trabajo (?:de )?fin de (?:grado|m[aá]ster))\b/i;
+const UNIV_RE = /\b(universi|college|school of|facultad|faculty|instituto|institute|polit[eé]cnic)/i;
+// Editoriales de libros: con esto, una obra con «Ciudad: Editorial; año» se propone como libro y no como informe
+const BOOK_PUB_RE = /\b(elsevier|saunders|mosby|churchill|springer|wiley|blackwell|lippincott|wolters|kluwer|mcgraw|oxford university press|cambridge university press|university press|academic press|crc press|taylor (?:&|and) francis|routledge|thieme|karger|panamericana|marb[aá]n|ergon|masson|jones (?:&|and) bartlett|humana|de gruyter|sage|pearson|bmj books|cold spring harbor|garland|norton|penguin|random house|harper|press)\b/i;
+// Código de una guía: «NICE guideline NG203», «NICE clinical guideline CG181», «SIGN 149», «(NG203)», «guideline no. 12»
+const GCODE_RE = /\b((?:NICE|SIGN|WHO|ESC|KDIGO|AWMF|NCCN)?\s*(?:clinical |public health |technology appraisal |diagnostics |interventional procedures? )?(?:guidelines?|guidance|quality standard|publication))\s*(?:no\.?|n[ºo°]\.?|number)?\s*\[?\(?([A-Z]{1,4}\s?\d{1,4}[a-z]?|\d{1,4})\)?\]?(?=$|[\s.,;])|\b(SIGN)\s+(\d{1,4})\b|\(((?:NG|CG|QS|TA|PH|DG|IPG|MTG|HTG|PMG|NG)\d{1,4})\)/;
+// Código de abstract: «Abstract P123», «Abstr. OP-033», «Póster 12», «Comunicación CO01»
+const ABS_RE = /\b(?:abstracts?|abstr\.?|resumen|p[oó]ster|comunicaci[oó]n(?: oral)?|oral communication|e-?poster)\s*(?:n[º°o]\.?|no\.?|number|#)?\s*:?\s*([A-Z]{0,5}[-‐]?\d{1,5}[A-Z]?)\b/i;
+const EVENT_RE = /\b(?:presented at|poster presented at|oral presentation at|presentado en|comunicaci[oó]n presentada en|p[oó]ster presentado en)\s*:?\s*([^;.]+?)(?:\s*;\s*([^;]+?))?(?:\s*;\s*([^.;]+))?(?=\.|$)/i;
+
+function cutOut(str, m){ return (str.slice(0, m.index) + " " + str.slice(m.index + m[0].length)).replace(/\s+([.,;:])/g,"$1").replace(/([.,;:])\s*\1/g,"$1").replace(/\.\s*\./g,".").replace(/\s{2,}/g," ").trim(); }
+
+/* Antes de leer los campos: quita del texto lo que no es título ni revista (código de guía, de abstract, congreso) */
+function preStructure(f, core){
+  // «2024;83 Suppl 1:1234» → «2024;83(Suppl 1):1234»
+  core = core.replace(/(;\s*\d+[A-Za-z]?)\s+((?:Suppl?|Supl|Supplement|Sup)\.?\s*[A-Za-z]?\d*)\s*(?=:)/i, "$1($2)");
+  const g = core.match(GCODE_RE);
+  if (g && (g[2] || g[4] || g[5]) && (g[4] || g[5] || /[A-Z]/.test(g[2]) || /no\.?|n[ºo°]|number/i.test(g[0]))){
+    if (g[5]){ f.number = g[5]; f.series = /^(?:NG|CG|QS|TA|PH|DG|IPG|MTG|HTG|PMG)/.test(g[5]) ? "NICE guideline" : ""; }
+    else if (g[4]){ f.number = g[4]; f.series = "SIGN"; }
+    else { f.number = g[2].replace(/\s+/g,""); f.series = stripEnd(g[1]).replace(/^\s+/,""); }
+    core = cutOut(core, g);
+  }
+  if (!f.number){
+    const dc = core.match(/(?:^|[\s.(\[])((?:EMA|EMEA|CHMP|CPMP|CHMP|CVMP|WHO|ICH|FDA|ECDC)\/[A-Za-z0-9.\/\-]*\d[A-Za-z0-9.\/\-]*)/);
+    if (dc){ f.number = dc[1].replace(/[.]+$/,""); core = cutOut(core, {index: dc.index + dc[0].indexOf(dc[1]), 0: dc[1]}); }
+  }
+  const ev = core.match(EVENT_RE);
+  if (ev){ f.event = stripEnd(ev[1]); const yy = ev[0].match(/\b(?:19|20)\d{2}\b/); if (yy) f.eventYear = yy[0]; const a = ev[2] && /\d{4}/.test(ev[2]) ? ev[2] : ev[3], b = a === ev[2] ? ev[3] : ev[2]; if (a) f.eventDate = stripEnd(a); if (b) f.eventPlace = stripEnd(b); f.kind = "abstract"; core = cutOut(core, ev); }
+  const ab = core.match(ABS_RE);
+  if (ab && /\d/.test(ab[1])){ f.code = ab[1].replace(/‐/g,"-"); f.absMarker = true; core = cutOut(core, ab); }
+  else if (/\[(?:abstract|resumen)\]|\((?:abstract|resumen)\)/i.test(core)){ f.absMarker = true; core = core.replace(/\s*[\[(](?:abstract|resumen)[\])]/i, ""); }
+  const th = core.match(THESIS_RE);
+  if (th){ f.thesis = stripEnd(th[1] || th[2]); f.kind = "thesis"; core = cutOut(core, th); }
+  return core;
+}
+
+function sentencesOf(t){ return splitSentences(t).map(stripEnd).filter(Boolean); }
+function authorsAndTitle(f, t){
+  const segs = sentencesOf(t);
+  if (segs.length >= 2 && (looksLikeAuthors(segs[0]) || EDITORS_RE.test(segs[0]))){
+    if (EDITORS_RE.test(segs[0])){ f.editors = stripEnd(segs[0].replace(EDITORS_RE, "")); f.authors = ""; }
+    else f.authors = segs[0];
+    f.title = segs.slice(1).join(". ");
+  } else if (segs.length){
+    if (!f.authors || !t.includes(f.authors)) f.authors = "";
+    f.title = segs.join(". ");
+    if (f.authors && f.title.startsWith(f.authors)) f.title = stripEnd(f.title.slice(f.authors.length).replace(/^[.\s]+/,""));
+  }
+}
+
+/* APA: «Título (10th ed.). Editorial.» · «Capítulo. In P. Libby (Ed.), Libro (12th ed., pp. 1-20). Editorial.» */
+function apaStructure(f, s){
+  const j = f.journal || "";
+  const ch = j.match(/^(?:In|En)\s+(.*)$/);
+  if (ch){
+    let r = ch[1];
+    const em = r.match(/^(.*?)\s*\((?:Eds?|Coords?|Dirs?|Comps?)\.?\),\s*/i);
+    if (em){ f.editors = em[1]; r = r.slice(em[0].length); }
+    const pm = r.match(/^(.*?)\s*\(([^)]*)\)\.?\s*(.*)$/);
+    if (pm){
+      f.container = stripEnd(pm[1]);
+      const ed = pm[2].match(ED_RE); if (ed) f.edition = ed[1];
+      const pg = pm[2].match(/pp?\.\s*([A-Za-z]?\d+)(?:\s*[-–—]\s*([A-Za-z]?\d+))?/); if (pg){ f.firstPage = pg[1]; f.lastPage = pg[2] ? expandPage(pg[1], pg[2]) : undefined; }
+      f.publisher = stripEnd(pm[3]);
+    } else { const segs = sentencesOf(r); f.container = segs[0] || ""; f.publisher = segs.slice(1).join(". "); }
+    f.journal = undefined; f.volume = undefined; f.issue = undefined; f.kind = "chapter"; return;
+  }
+  const t = f.title || "";
+  const pe = t.match(/\s*\(([^)]*)\)\s*$/);
+  if (pe && ED_RE.test(" " + pe[1])){ f.edition = (" " + pe[1]).match(ED_RE)[1]; f.title = stripEnd(t.slice(0, pe.index)); }
+  if (f.kind === "thesis"){ if (j){ f.publisher = stripEnd(j); } f.journal = undefined; return; }
+  if (f.kind === "guideline"){ return; }
+  if (j && !f.volume && !f.firstPage){
+    const pp = j.match(/^([^:;]{2,40}):\s*(.+)$/);
+    if (pp){ f.place = pp[1].trim(); f.publisher = stripEnd(pp[2]); } else f.publisher = stripEnd(j);
+    f.journal = undefined;
+  }
+  if (f.edition || BOOK_PUB_RE.test(f.publisher || "") || /\bISBN\b/i.test(s)){ f.kind = "book"; return; }
+  if (!f.doi && !f.volume && !f.firstPage && !f.url) f.kind = f.kind || "report";
+}
+
+/* Después de leer los campos: capítulo, libro, tesis, abstract de congreso, informe */
+function postStructure(f, core, s){
+  const isJournal = !!(f.volume && (f.firstPage || f.issue)) || !!f.pmid;
+  // Abstract de congreso: número de suplemento + código de abstract (o «[abstract]»), o «presentado en»
+  const supl = /\b(?:supl|suppl|supplement|sup)\b\.?/i.test(f.issue || "");
+  if (!f.year && f.eventYear) f.year = f.eventYear;
+  if (f.kind === "abstract" || (supl && (f.code || f.absMarker))){
+    if (!f.code && f.firstPage && /^[A-Z]{2,}[-‐]?\d+/.test(f.firstPage)) f.code = f.firstPage;
+    f.kind = "abstract"; return;
+  }
+  if (supl && f.firstPage && /^[A-Z]{2,5}[-‐]?\d{2,}/.test(f.firstPage)){ f.code = f.firstPage; f.kind = "abstract"; return; }
+  if (isJournal && f.kind !== "thesis") return;
+  if (f.style === "apa"){ apaStructure(f, s); return; }
+  // Capítulo: «… In: Editores, editors. Libro. 12th ed. Ciudad: Editorial; año. p. 10-20.»
+  const ch = core.match(/[.?!]\s+(?:In|En)\s*:\s+/);
+  if (ch){
+    const before = core.slice(0, ch.index + 1);
+    let after = core.slice(ch.index + ch[0].length);
+    const pg = after.match(PAGES_RE); if (pg){ f.firstPage = pg[1]; f.lastPage = pg[2] ? expandPage(pg[1], pg[2]) : undefined; after = cutOut(after, pg); }
+    const pub = after.match(PUB_RE); if (pub){ f.place = pub[1].trim(); f.publisher = stripEnd(pub[2]); f.year = pub[3]; after = after.slice(0, pub.index + (pub[0].startsWith(".") ? 1 : 0)); }
+    const ed = after.match(ED_RE); if (ed){ f.edition = ed[1]; after = cutOut(after, ed); }
+    const segs = sentencesOf(after);
+    if (segs.length > 1 && EDITORS_RE.test(segs[0])){ f.editors = stripEnd(segs[0].replace(EDITORS_RE, "")); segs.shift(); }
+    f.container = segs.join(". ");
+    authorsAndTitle(f, before);
+    f.journal = undefined; f.volume = undefined; f.issue = undefined;
+    f.kind = "chapter"; return;
+  }
+  let rest = core;
+  const pub = rest.match(PUB_RE);
+  if (pub){ f.place = pub[1].trim(); f.publisher = stripEnd(pub[2]); f.year = f.year || pub[3]; rest = rest.slice(0, pub.index + (pub[0].startsWith(".") ? 1 : 0)); }
+  if (f.kind === "thesis"){
+    if (!f.publisher){ const u = sentencesOf(rest).reverse().find(x => UNIV_RE.test(x)); if (u){ f.publisher = u; rest = rest.replace(u, ""); } }
+    rest = rest.replace(/\b(19|20)\d{2}\b\.?\s*$/, "");
+    authorsAndTitle(f, rest);
+    f.journal = undefined; f.volume = undefined; f.issue = undefined; return;
+  }
+  const ed = rest.match(ED_RE);
+  if (ed){ f.edition = ed[1]; rest = cutOut(rest, ed); }
+  if (f.kind === "guideline"){ if (pub){ f.journal = (f.place ? f.place + ": " : "") + f.publisher; } if (f.number) authorsAndTitle(f, rest.replace(/\b(19|20)\d{2}\b\.?\s*$/, "")); return; }
+  if (ed || (pub && BOOK_PUB_RE.test(f.publisher || "")) || /\bISBN\b/i.test(s)){
+    authorsAndTitle(f, rest.replace(/\b(19|20)\d{2}\b\.?\s*$/, ""));
+    f.journal = undefined; f.volume = undefined; f.issue = undefined; f.firstPage = undefined; f.lastPage = undefined;
+    f.kind = "book"; return;
+  }
+  // Sin DOI ni estructura de revista (ni volumen ni páginas): lo normal es un informe o documento institucional
+  if (!f.doi && !f.volume && !f.firstPage && !f.url){
+    if (pub) authorsAndTitle(f, rest.replace(/\b(19|20)\d{2}\b\.?\s*$/, ""));
+    f.kind = f.kind || "report";
+  }
 }
 
 /* Fecha suelta: «2025 Mar 1», «March 1, 2025», «1 March 2025», «2025-03-01», «01/03/2025» → [a, m, d] */
@@ -750,19 +900,24 @@ async function runSearch(idxs){
     while (queue.length && !STOPPED){
       const i = queue.shift(); const rec = REFS[i];
       if (rec.parsed.kind === "smpc"){
-        rec.candidates = []; rec.chosen = manualFromParsed(rec.parsed); rec.manual = true; rec.state = "revisar";
+        rec.candidates = []; useManual(rec); rec.state = "revisar";
         rec.note = "Ficha técnica: no está en PubMed ni en Crossref. Se ha preparado a partir del manuscrito; revisa la agencia, el título y la fecha de acceso.";
         log(`✓ ${rec.n}: ficha técnica (completada desde el manuscrito)`); done++; upd(); renderRow(i); renderFilters(); continue;
       }
       try {
-        rec.candidates = await resolveRef(rec);
+        rec.candidates = await resolveRef(rec); rec.searchedAt = new Date().toISOString();
         rec.state = decideState(rec);
-        rec.chosen = rec.state !== "noencontrada" && rec.candidates[0] ? stripCand(rec.candidates[0]) : null;
+        rec.chosen = rec.state !== "noencontrada" && rec.candidates[0] ? useCand(rec, rec.candidates[0]) : null;
         rec.error = null;
+        if (!rec.chosen && NON_ARTICLE[rec.parsed.kind]){
+          useManual(rec); rec.state = "revisar";
+          rec.note = `No está en PubMed ni en Crossref. Parece ${NON_ARTICLE[rec.parsed.kind]}: se ha preparado a partir del manuscrito. Revisa los campos antes de validar.`;
+        }
         log(`✓ ${rec.n}: ${STATE_LABEL[rec.state]}`);
       } catch (e){
         if (STOPPED) { queue.unshift(i); break; }
         rec.error = e.message; rec.state = "revisar"; errors++; log(`✗ ${rec.n}: ${e.message}`);
+        if (!rec.chosen && NON_ARTICLE[rec.parsed.kind]){ useManual(rec); rec.note = `Sin conexión con PubMed o Crossref. Parece ${NON_ARTICLE[rec.parsed.kind]}: se ha preparado a partir del manuscrito. Revisa los campos antes de validar.`; }
       }
       done++; upd(); renderRow(i); renderFilters();
     }
@@ -779,6 +934,19 @@ async function runSearch(idxs){
 $("btnCancel").onclick = () => { STOPPED = true; $("btnCancel").disabled = true; log("Deteniendo…"); };
 
 function stripCand(c){ const o = clone(c); delete o.cmp; delete o.crScore; return o; }
+/* Candidato elegido para una referencia: si el manuscrito dice que es un abstract de congreso, se queda como tal */
+function useCand(rec, c){
+  const o = stripCand(c), p = rec.parsed;
+  if (p.kind === "abstract" && (o.type === "article-journal" || o.type === "article")){
+    o.type = "paper-conference"; if (p.code) o.code = p.code;
+    if (p.event) o["event-title"] = p.event; if (p.eventPlace) o["event-place"] = p.eventPlace;
+  }
+  rec.createdByHand = false;
+  return o;
+}
+/* Propuesta a partir de lo escrito en el manuscrito («Crear a mano» o, sin coincidencias, para lo que no es un artículo) */
+function useManual(rec){ rec.chosen = manualFromParsed(rec.parsed); rec.manual = true; rec.createdByHand = true; rec.validated = false; }
+const NON_ARTICLE = {chapter:"un capítulo de libro", book:"un libro", thesis:"una tesis", report:"un informe o documento institucional", abstract:"un abstract de congreso", guideline:"una guía clínica"};
 
 /* =========================================================================
  * Tabla de resultados
@@ -802,10 +970,13 @@ function accessText(ac){
   if (FMT.access === "es") return `Consultado el ${d ? d + " de " : ""}${m ? MON_ES[m-1] + " de " : ""}${y}`;
   return `Accessed ${m ? MON_EN_LONG[m-1] + " " : ""}${d ? d + ", " : ""}${y}`;
 }
+function initialsOf(g){ g = String(g || "").trim(); if (/^[A-Z]{1,4}$/.test(g)) return g; return g.split(/[\s\-.]+/).filter(Boolean).map(x => x[0].toUpperCase()).join(""); }
+function namesVan(list){ return (list || []).map(a => a.literal ? a.literal.replace(/\.$/,"") : (a.family + " " + initialsOf(a.given)).trim()).filter(Boolean); }
+function ordEd(e){ e = String(e || "").trim(); if (!/^\d+$/.test(e)) return e; const n = +e, t = n % 100; return n + (t >= 11 && t <= 13 ? "th" : ["th","st","nd","rd"][n % 10] || "th"); }
 function isJournalLike(it){ return it.type === "article-journal" || it.type === "article" || it.type === "paper-conference" || (it.type === "guideline" && !!it["container-title"]); }
 function vancouver(it){
   if (!it) return "";
-  const au = (it.author || []).map(a => a.literal ? a.literal.replace(/\.$/,"") : (a.family + " " + String(a.given || "").split(/[\s\-.]+/).filter(Boolean).map(x => x[0].toUpperCase()).join("")).trim()).filter(Boolean);
+  const au = namesVan(it.author);
   const auS = authorList(au);
   const y = yearOf(it);
   const ac = accessedParts(it);
@@ -818,27 +989,42 @@ function vancouver(it){
     const pub = it.publisher || (it.type === "webpage" ? it["container-title"] : "");
     if (vanAccess){
       parts.push(`${it["publisher-place"] && pub ? it["publisher-place"] + ": " : ""}${pub ? pub + "; " : ""}${y || ""}${ac ? " " + accessText(ac) : ""}.`);
+      if (it.number) parts.push(`(${it["collection-title"] ? it["collection-title"] + " " : ""}${it.number}).`);
       if (it.URL) parts.push(`Available from: ${it.URL}`);
     } else {
       parts.push(`${it["publisher-place"] && pub ? it["publisher-place"] + ": " : ""}${pub ? pub + "; " : ""}${y || ""}.`);
+      if (it.number) parts.push(`(${it["collection-title"] ? it["collection-title"] + " " : ""}${it.number}).`);
       if (ac) parts.push(accessText(ac) + ".");
       if (it.URL) parts.push(it.URL);
     }
     if (it.DOI) parts.push(`doi:${it.DOI}`);
     return parts.join(" ").replace(/\s+/g," ").replace(/^\.\s*/,"").replace(/; \./g,".");
   }
+  const pubLine = () => `${it["publisher-place"] ? it["publisher-place"] + ": " : ""}${it.publisher || ""}${y ? (it.publisher || it["publisher-place"] ? "; " : "") + y : ""}.`;
   if (it.type === "book"){
+    if (!auS && (it.editor || []).length) parts.push(authorList(namesVan(it.editor)) + ", editor" + (it.editor.length > 1 ? "s" : "") + ".");
     parts.push(`${it.title}.`);
-    if (it.edition) parts.push(`${it.edition} ed.`);
-    parts.push(`${it["publisher-place"] ? it["publisher-place"] + ": " : ""}${it.publisher || ""}${y ? "; " + y : ""}.`);
+    if (it.edition) parts.push(`${ordEd(it.edition)} ed.`);
+    parts.push(pubLine());
   } else if (it.type === "chapter"){
-    parts.push(`${it.title}. In: ${it["container-title"] || ""}.`);
-    parts.push(`${it.publisher || ""}${y ? "; " + y : ""}${it.page ? ". p. " + it.page : ""}.`);
+    const eds = namesVan(it.editor);
+    parts.push(`${it.title}. In: ${eds.length ? authorList(eds) + ", editor" + (eds.length > 1 ? "s" : "") + ". " : ""}${it["container-title"] || ""}.`);
+    if (it.edition) parts.push(`${ordEd(it.edition)} ed.`);
+    parts.push(pubLine().replace(/\.$/,"") + (it.page ? ". p. " + it.page : "") + ".");
+  } else if (it.type === "thesis"){
+    parts.push(`${it.title} [${(it.genre || "Tesis").toLowerCase()}].`);
+    parts.push(pubLine());
+  } else if (it.type === "paper-conference" && !it["container-title"]){
+    parts.push(`${it.title}.`);
+    if (it["event-title"]) parts.push(`Presented at: ${it["event-title"]}${it.eventDate ? "; " + it.eventDate : y ? "; " + y : ""}${it["event-place"] ? "; " + it["event-place"] : ""}.`);
+    else if (y) parts.push(y + ".");
+    if (it.code) parts.push(`Abstract ${it.code}.`);
   } else {
     if (it.title) parts.push(it.title.replace(/[.]$/,"") + (/[?!]$/.test(it.title) ? "" : "."));
     const j = it["container-title-short"] || it["container-title"];
     let loc = (y || "") + (it.volume ? ";" + it.volume : "") + (it.issue ? "(" + it.issue + ")" : "") + (it.page ? ":" + it.page : "");
     parts.push((j ? j.replace(/\.$/,"") + ". " : "") + loc + ".");
+    if (it.type === "paper-conference" && it.code) parts.push(`Abstract ${it.code}.`);
   }
   if (ac && it.URL && !it.DOI) parts.push(vanAccess ? accessText(ac) + "." : accessText(ac) + ".");
   if (it.DOI) parts.push(`doi:${it.DOI}`);
@@ -871,11 +1057,15 @@ function passes(r){
     default: return r.state === FILTER;
   }
 }
+const MANUAL_CHIP = `<span class="chip s-manual" title="La referencia que irá a la biblioteca se ha creado a mano a partir del manuscrito, no es ninguno de los candidatos">✎ Creada a mano</span>`;
+function stateHtml(r){
+  if (r.excluded) return `<span class="chip s-excluida">Descartada</span>`;
+  return `<span class="chip s-${r.state}">${STATE_LABEL[r.state]}</span>` + (r.createdByHand && r.chosen ? " " + MANUAL_CHIP : "") + (r.validated ? ` <span class="validmark" title="Validada">✓ validada</span>` : "");
+}
 function rowHtml(r, i){
   const d = diffsFor(r);
-  const st = r.excluded ? `<span class="chip s-excluida">Descartada</span>` :
-    `<span class="chip s-${r.state}">${STATE_LABEL[r.state]}</span>` + (r.validated ? ` <span class="validmark" title="Validada">✓ validada</span>` : "");
-  const found = r.chosen ? `${esc(vancouver(r.chosen))}<div class="src">${(r.chosen.sources || [r.chosen.source]).map(s => s === "pubmed" ? "PubMed" : s === "crossref" ? "Crossref" : "Manual").join(" + ")}${r.chosen.PMID ? " · PMID " + esc(r.chosen.PMID) : ""}${r.manual ? " · editada a mano" : ""}</div>`
+  const st = stateHtml(r);
+  const found = r.chosen ? `${esc(vancouver(r.chosen))}<div class="src">${(r.chosen.sources || [r.chosen.source]).map(s => s === "pubmed" ? "PubMed" : s === "crossref" ? "Crossref" : "Manual").join(" + ")}${r.chosen.PMID ? " · PMID " + esc(r.chosen.PMID) : ""}${r.createdByHand ? " · creada a mano a partir del manuscrito" : r.manual ? " · editada a mano" : ""}</div>`
     : r.state === "pendiente" ? `<span class="muted"><span class="spinner"></span>buscando…</span>` : `<span class="muted">${r.error ? esc(r.error) : "Sin coincidencia: búscala de nuevo o créala a mano"}</span>`;
   return `<tr class="ref ${r.excluded ? "discarded" : ""}" data-i="${i}"><td class="sel"><input type="checkbox" data-sel="${i}" ${SELECTED.has(i) ? "checked" : ""}></td><td class="num">${r.n}</td><td class="orig">${esc(r.raw)}</td><td class="found">${found}${r.chosen && r.chosen.retracted ? `<div class="warn">⚠ Retractada</div>` : ""}${d.length ? `<div class="diffcount">${d.length} diferencia${d.length > 1 ? "s" : ""} con el manuscrito: ${d.map(x => x.campo.toLowerCase()).join(", ")}</div>` : ""}</td><td class="st">${st}<div><button class="link small" data-tog="${i}">${r.excluded ? "Recuperar" : "Descartar"}</button></div></td></tr>`;
 }
@@ -953,6 +1143,23 @@ function textToNames(t){
     return {literal:l};
   });
 }
+/* Autores en APA: «Kumar, V., Abbas, A. K., & Aster, J. C.» */
+function apaNames(a){
+  a = stripEnd(String(a || "").replace(/\bet al\b\.?/i, ""));
+  if (!a) return [];
+  const out = [], re = /\s*(?:&\s*)?([^,&]+?),\s*((?:[A-ZÀ-Ý]\.?[-\s]*){1,4})(?=,|&|$)/g;
+  let m, last = 0;
+  while ((m = re.exec(a))){ out.push({family:m[1].trim(), given:m[2].replace(/[.\s]+/g,"").replace(/-/g,"")}); last = re.lastIndex; re.lastIndex++; if (re.lastIndex > a.length) break; }
+  if (!out.length) return [{literal:a}];
+  return out;
+}
+/* Editores en APA dentro de un capítulo: «P. Libby & R. O. Bonow» */
+function apaEditorNames(t){
+  return String(t || "").split(/,\s*(?:&\s*)?|\s+&\s+|\s+(?:and|y)\s+/).map(x => x.trim()).filter(Boolean).map(x => {
+    const toks = x.split(/\s+/); const fam = toks.pop();
+    return toks.length ? {family:fam, given:toks.join("").replace(/\./g,"")} : {literal:x};
+  });
+}
 function vancouverAuthorsToNames(a){
   if (!a) return [];
   if (ORG_RE.test(a) && !/\b[A-Z]{1,3},/.test(a)) return a.split(/;/).map(x => ({literal:stripEnd(x)})).filter(x => x.literal);
@@ -973,34 +1180,51 @@ function manualFromParsed(p){
       issued:{"date-parts":[p.year ? [+p.year] : []]}, URL:p.url || "",
       accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
   }
+  const authors = p.style === "apa" ? apaNames(p.authors) : vancouverAuthorsToNames(p.authors);
   const isWeb = !!p.url && !p.volume;
+  let place = p.place || "", publisher = p.publisher || "";
+  // «Madrid: SEC» en el sitio de la revista, sin volumen → editorial y lugar
+  if (!publisher && !p.volume){ const pp = (p.journal || "").match(/^([^:;]{2,40}):\s*(.+)$/); if (pp){ place = pp[1].trim(); publisher = stripEnd(pp[2]); } }
+  const corp = authors.length === 1 && authors[0].literal ? authors[0].literal : "";
+  const pages = (p.firstPage || "") + (p.lastPage ? "-" + p.lastPage : "");
+  const base = {source:"manual", sources:["manual"], title:p.title || "", author:authors, issued:{"date-parts":[p.year ? [+p.year] : []]},
+    DOI:p.doi || "", PMID:p.pmid || "", URL:p.url || "", accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+  if (p.kind === "chapter")
+    return Object.assign(base, {type:"chapter", "container-title":p.container || "", editor:p.style === "apa" ? apaEditorNames(p.editors) : vancouverAuthorsToNames(p.editors), edition:p.edition || "",
+      publisher, "publisher-place":place, page:pages});
+  if (p.kind === "book"){
+    const o = Object.assign(base, {type:"book", edition:p.edition || "", publisher, "publisher-place":place});
+    if (p.editors){ o.editor = vancouverAuthorsToNames(p.editors); }
+    return o;
+  }
+  if (p.kind === "thesis"){
+    const g = (p.thesis || "").replace(/^\[|\]$/g,"");
+    return Object.assign(base, {type:"thesis", genre: g ? g.charAt(0).toUpperCase() + g.slice(1) : "Tesis doctoral", publisher, "publisher-place":place});
+  }
+  if (p.kind === "abstract")
+    return Object.assign(base, {type:"paper-conference", "container-title":p.journal || "", "container-title-short":p.journal || "", volume:p.volume || "", issue:p.issue || "",
+      page:pages, code:p.code || "", "event-title":p.event || "", "event-place":p.eventPlace || "", eventDate:p.eventDate || ""});
   if (p.kind === "guideline"){
-    const pg = !p.volume && (p.journal || "").match(/^([^:;]{2,40}):\s*(.+)$/);
-    return {source:"manual", sources:["manual"], type:"guideline", title:p.title || "",
-      author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
-      "container-title": pg ? "" : (p.volume ? p.journal || "" : ""), "container-title-short": pg ? "" : (p.volume ? p.journal || "" : ""),
-      publisher: pg ? stripEnd(pg[2]) : (!p.volume ? p.journal || "" : ""), "publisher-place": pg ? pg[1].trim() : "",
-      issued:{"date-parts":[p.year ? [+p.year] : []]}, volume:p.volume || "", issue:p.issue || "",
-      page:(p.firstPage || "") + (p.lastPage ? "-" + p.lastPage : ""), DOI:p.doi || "", PMID:p.pmid || "", URL:p.url || "",
-      accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+    const inJournal = !!p.volume;
+    return Object.assign(base, {type:"guideline",
+      "container-title": inJournal ? p.journal || "" : "", "container-title-short": inJournal ? p.journal || "" : "",
+      publisher: inJournal ? "" : (publisher || (!place && p.journal) || corp), "publisher-place": inJournal ? "" : place,
+      volume:p.volume || "", issue:p.issue || "", page:pages, number:p.number || "", "collection-title":p.series || ""});
   }
-  // «Madrid: SEC» sin volumen → es un informe o documento de una institución, no una revista
-  const pp = !p.volume && (p.journal || "").match(/^([^:;]{2,40}):\s*(.+)$/);
-  if (pp && !isWeb){
-    return {source:"manual", sources:["manual"], type:"report", title:p.title || "",
-      author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
-      publisher:stripEnd(pp[2]), "publisher-place":pp[1].trim(), issued:{"date-parts":[p.year ? [+p.year] : []]}, DOI:p.doi || "", URL:p.url || "",
-      accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
-  }
-  return {source:"manual", sources:["manual"], type: isWeb ? "webpage" : (p.journal ? "article-journal" : "document"),
-    title:p.title || "", author: p.style === "apa" ? textToNames((p.authors || "").replace(/,?\s*&\s*/g, "\n")) : vancouverAuthorsToNames(p.authors),
-    "container-title":isWeb ? "" : p.journal || "", "container-title-short":isWeb ? "" : p.journal || "", publisher:isWeb ? (p.journal || "").replace(/^[^:]+:\s*/,"") : "", "publisher-place":isWeb && /:/.test(p.journal || "") ? p.journal.split(":")[0].trim() : "", issued:{"date-parts":[p.year ? [+p.year] : []]},
-    volume:p.volume || "", issue:p.issue || "", page:(p.firstPage || "") + (p.lastPage ? "-" + p.lastPage : ""), DOI:p.doi || "", PMID:p.pmid || "", URL:p.url || "",
-    accessed: p.accessed ? {"date-parts":[p.accessed]} : undefined};
+  if (isWeb)
+    return Object.assign(base, {type:"webpage", publisher:(p.journal || "").replace(/^[^:]+:\s*/,""), "publisher-place":/:/.test(p.journal || "") ? p.journal.split(":")[0].trim() : ""});
+  if (p.doi || (p.journal && (p.volume || p.firstPage)))
+    return Object.assign(base, {type:"article-journal", "container-title":p.journal || "", "container-title-short":p.journal || "",
+      volume:p.volume || "", issue:p.issue || "", page:pages});
+  // Sin DOI ni estructura de revista: informe, con la editorial y el lugar que se hayan leído
+  const jIsPub = p.journal && !place && !/\d/.test(p.journal) && p.journal.length < 90 && !/^(?:actualizaci[oó]n|versi[oó]n|update|edici[oó]n|revisi[oó]n|informe|report)\b/i.test(p.journal);
+  if (p.journal && !place && !jIsPub && !publisher) base.title = [base.title, p.journal].filter(Boolean).join(". ");
+  return Object.assign(base, {type:"report", publisher: publisher || (jIsPub ? p.journal : "") || corp, "publisher-place":place,
+    number:p.number || "", "collection-title":p.series || ""});
 }
 
 function candHtml(c, k, rec){
-  const isChosen = rec.chosen && ((c.PMID && rec.chosen.PMID === c.PMID) || (c.DOI && rec.chosen.DOI && cleanDoi(c.DOI) === cleanDoi(rec.chosen.DOI)));
+  const isChosen = !rec.createdByHand && rec.chosen && ((c.PMID && rec.chosen.PMID === c.PMID) || (c.DOI && rec.chosen.DOI && cleanDoi(c.DOI) === cleanDoi(rec.chosen.DOI)));
   const links = [];
   if (c.PMID) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${esc(c.PMID)}/" target="_blank" rel="noopener">PMID ${esc(c.PMID)}</a>`);
   if (c.DOI) links.push(`<a href="https://doi.org/${esc(c.DOI)}" target="_blank" rel="noopener">DOI ${esc(c.DOI)}</a>`);
@@ -1012,13 +1236,13 @@ function candHtml(c, k, rec){
     const lab = ch.show ? `${ch.k} ${ch.show}` : `${ch.k} ${ch.v >= 0.99 ? "✓" : ch.v > 0 ? "≈" : "✗ " + esc(ch.theirs || "—")}`;
     return `<span class="ck ${cls}"${tip}>${lab}</span>`;
   }).join("");
-  return `<div class="cand ${isChosen ? "chosen" : ""}">
+  return `<div class="cand ${isChosen ? "chosen" : rec.createdByHand ? "unused" : ""}">
     <div>${c.retracted ? `<div class="retract">⚠ Publicación retractada. ${esc(c.retractionNote || "")}</div>` : ""}${c.concern ? `<div class="retract">⚠ Expresión de preocupación: ${esc(c.concern)}</div>` : ""}
       <div class="ref-text">${esc(vancouver(c))}</div>
       <div class="meta"><span>${c.sources.map(s => s === "pubmed" ? "PubMed" : "Crossref").join(" + ")}</span>${links.map(l => `<span>${l}</span>`).join("")}</div>
       <div class="checks">${checks}</div></div>
     <div><div class="score">${Math.round(c.cmp.score * 100)}%<small>coincidencia</small></div>
-      <div class="row end"><button data-use="${k}" ${isChosen ? "disabled" : ""}>${isChosen ? "Elegida" : "Usar esta"}</button></div></div>
+      <div class="row end"><button data-use="${k}" ${isChosen ? "disabled" : ""}>${isChosen ? "Elegida" : rec.createdByHand ? "Usar esta en su lugar" : "Usar esta"}</button></div></div>
   </div>`;
 }
 
@@ -1026,21 +1250,24 @@ function renderPanel(){
   const rec = REFS[CURRENT]; if (!rec) return;
   const p = rec.parsed;
   $("pTitle").textContent = `Referencia ${rec.n}`;
-  $("pState").innerHTML = rec.excluded ? `<span class="chip s-excluida">Descartada</span>` : `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>${rec.validated ? ' <span class="validmark">✓ validada</span>' : ""}`;
-  const pf = [["1.er autor", p.firstAuthor], ["Año", p.year], ["Vol.", p.volume], ["Núm.", p.issue], ["Págs.", p.firstPage ? p.firstPage + (p.lastPage ? "-" + p.lastPage : "") : ""], ["Revista", p.journal], ["DOI", p.doi], ["PMID", p.pmid]].filter(x => x[1]);
+  $("pState").innerHTML = stateHtml(rec);
+  const KIND_LABEL = {chapter:"capítulo de libro", book:"libro", thesis:"tesis", report:"informe", abstract:"abstract de congreso", guideline:"guía clínica", smpc:"ficha técnica"};
+  const pf = [["Parece", KIND_LABEL[p.kind]], ["1.er autor", p.firstAuthor], ["Año", p.year], ["Vol.", p.volume], ["Núm.", p.issue], ["Págs.", p.firstPage ? p.firstPage + (p.lastPage ? "-" + p.lastPage : "") : ""],
+    ["Revista", p.kind && p.kind !== "abstract" && p.kind !== "guideline" ? "" : p.journal], ["Libro", p.container], ["Edición", p.edition], ["Editorial", p.publisher], ["Lugar", p.place],
+    ["Serie", p.series], ["Código", p.number || p.code], ["Congreso", p.event], ["DOI", p.doi], ["PMID", p.pmid]].filter(x => x[1]);
   const d = diffsFor(rec);
   let h = `<div class="sec" style="margin-top:0"><h3>En el manuscrito</h3><div class="orig-box">${esc(rec.raw)}</div>
     <div class="parsed">Leído: ${pf.map(x => `${x[0]} <b>${esc(x[1])}</b>`).join(" · ") || "no se han podido separar los campos"}</div></div>`;
   if (rec.error) h += `<div class="sec retract">Error en la búsqueda: ${esc(rec.error)}</div>`;
   if (rec.note) h += `<div class="sec diffs" style="border-left-color:var(--val);background:var(--val-bg)">${esc(rec.note)}</div>`;
-  h += `<div class="sec"><h3>Candidatos encontrados</h3>${rec.candidates.length ? rec.candidates.map((c,k) => candHtml(c,k,rec)).join("") : `<p class="muted">Ninguno. Puede ser una guía, un documento web o una referencia con datos incompletos: búscala de nuevo con otras palabras o créala a mano.</p>`}
-    <div class="row"><input type="search" id="reQ" class="grow" placeholder="Buscar de nuevo: PMID, DOI o título" style="flex:1;min-width:220px"><button id="reGo">Buscar</button><button id="mkManual">Crear a mano</button></div></div>`;
+  h += `<div class="sec"><h3>Candidatos encontrados${rec.createdByHand && rec.candidates.length ? " · no se usa ninguno" : ""}</h3>${rec.createdByHand && rec.candidates.length ? `<div class="manualnote">Se usa la referencia <b>creada a mano</b> (abajo). Ninguno de estos candidatos irá a la biblioteca; si alguno es el bueno, pulsa «Usar esta en su lugar».</div>` : ""}${rec.candidates.length ? rec.candidates.map((c,k) => candHtml(c,k,rec)).join("") : `<p class="muted">Ninguno. Puede ser una guía, un documento web o una referencia con datos incompletos: búscala de nuevo con otras palabras o créala a mano.</p>`}
+    <div class="row"><input type="search" id="reQ" class="grow" placeholder="Buscar de nuevo: PMID, DOI o título" style="flex:1;min-width:220px"><button id="reGo">Buscar</button><button id="mkManual">${rec.createdByHand ? "Rehacer desde el manuscrito" : "Crear a mano"}</button></div></div>`;
   if (rec.chosen){
     const it = rec.chosen;
     if (d.length) h += `<div class="sec diffs"><b>Diferencias con el manuscrito</b> (corrígelas en el manuscrito o, si la fuente se equivoca, edita los campos):<ul>${d.map(x => `<li><b>${esc(x.campo)}:</b> manuscrito «${esc(x.manuscrito)}» · fuente «${esc(x.fuente)}»</li>`).join("")}</ul></div>`;
     const typeOpts = TYPES.map(t => `<option value="${t[0]}" ${it.type === t[0] ? "selected" : ""}>${t[1]}</option>`).join("");
     const dp = (it.issued && it.issued["date-parts"] && it.issued["date-parts"][0]) || [];
-    h += `<div class="sec"><h3>Referencia que irá a la biblioteca ${rec.manual ? "(editada a mano)" : ""}</h3>
+    h += `<div class="sec"><h3>Referencia que irá a la biblioteca ${rec.createdByHand ? MANUAL_CHIP : rec.manual ? "(editada a mano)" : ""}</h3>
     <div class="form" id="form">
       <label class="c2">Tipo<select data-f="type">${typeOpts}</select></label>
       <label class="c4">Título<input type="text" data-f="title" value="${esc(it.title)}"></label>
@@ -1048,14 +1275,25 @@ function renderPanel(){
         ${it.type === "smpc" ? `<div class="row" style="margin:4px 0 6px"><span class="small muted">Agencia:</span>${AGENCIES.map(a => `<button type="button" data-agency="${a.key}">${a.key}</button>`).join("")}</div>` : ""}
         <div id="auList"></div>
         <div class="row" style="margin-top:6px"><button type="button" id="auAddP">+ Persona</button><button type="button" id="auAddE">+ Entidad</button></div></div>
-      ${["smpc","webpage","report"].includes(it.type) ? "" : `<label class="c3">Revista / contenedor<input type="text" data-f="container-title" value="${esc(it["container-title"])}">
-        <span style="margin-top:6px">Abreviatura</span><input type="text" data-f="container-title-short" value="${esc(it["container-title-short"])}"></label>`}
-      <label class="c1">Año<input type="text" data-f="year" value="${esc(dp[0] || "")}"></label>
-      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Volumen<input type="text" data-f="volume" value="${esc(it.volume)}"></label>`}
-      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Número<input type="text" data-f="issue" value="${esc(it.issue)}"></label>`}
-      ${["smpc","webpage"].includes(it.type) ? "" : `<label class="c1">Páginas<input type="text" data-f="page" value="${esc(it.page)}"></label>`}
-      <label class="c2">Editorial / institución<input type="text" data-f="publisher" value="${esc(it.publisher)}"></label>
-      ${["webpage","smpc","report","book","guideline"].includes(it.type) ? `<label class="c2">Lugar de edición<input type="text" data-f="publisher-place" value="${esc(it["publisher-place"])}"></label>` : ""}
+      ${(() => {
+        const T = it.type, jl = ["article-journal","article","paper-conference"].includes(T) || (T === "guideline" && !!it["container-title"]);
+        const fld = (cls, lab, f, v) => `<label class="${cls}">${lab}<input type="text" data-f="${f}" value="${esc(v == null ? it[f] : v)}"></label>`;
+        let o = "";
+        if (jl) o += `<label class="c3">${T === "paper-conference" ? "Revista o actas (suplemento)" : "Revista / contenedor"}<input type="text" data-f="container-title" value="${esc(it["container-title"])}">
+          <span style="margin-top:6px">Abreviatura</span><input type="text" data-f="container-title-short" value="${esc(it["container-title-short"])}"></label>`;
+        if (T === "chapter") o += fld("c3", "Libro", "container-title") + fld("c3", "Editores del libro <span class='muted'>(separados por ;)</span>", "editor", namesVan(it.editor).join("; "));
+        if (T === "book") o += fld("c3", "Editores <span class='muted'>(si no hay autores; separados por ;)</span>", "editor", namesVan(it.editor).join("; "));
+        o += `<label class="c1">Año<input type="text" data-f="year" value="${esc(dp[0] || "")}"></label>`;
+        if (jl){ o += fld("c1", "Volumen", "volume") + fld("c1", "Número", "issue") + fld("c1", "Páginas", "page"); }
+        if (T === "book" || T === "chapter") o += fld("c1", "Edición", "edition");
+        if (T === "chapter") o += fld("c1", "Páginas", "page");
+        if (T === "paper-conference") o += fld("c1", "Código del abstract", "code") + fld("c3", "Congreso", "event-title") + fld("c2", "Lugar del congreso", "event-place");
+        if (T === "thesis") o += fld("c2", "Tipo de tesis", "genre", it.genre || "Tesis doctoral");
+        if (T === "report" || T === "guideline") o += fld("c2", "Serie <span class='muted'>(p. ej. NICE guideline)</span>", "collection-title") + fld("c1", "Código", "number");
+        o += `<label class="c2">${T === "thesis" ? "Universidad" : "Editorial / institución"}<input type="text" data-f="publisher" value="${esc(it.publisher)}"></label>`;
+        if (["webpage","smpc","report","book","chapter","thesis"].includes(T) || (T === "guideline" && !it["container-title"])) o += fld("c2", "Lugar de edición", "publisher-place");
+        return o;
+      })()}
       <label class="c2">DOI<input type="text" data-f="DOI" value="${esc(it.DOI)}"></label>
       <label class="c1">PMID<input type="text" data-f="PMID" value="${esc(it.PMID)}"></label>
       <label class="c3">URL<input type="text" data-f="URL" value="${esc(it.URL)}"></label>
@@ -1066,9 +1304,9 @@ function renderPanel(){
   $("pBody").innerHTML = h;
   $("pBody").scrollTop = 0;
   $("pBody").querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
-    rec.chosen = stripCand(rec.candidates[+b.dataset.use]); rec.manual = false; rec.validated = false; renderPanel(); renderRow(CURRENT);
+    rec.chosen = useCand(rec, rec.candidates[+b.dataset.use]); rec.manual = false; rec.validated = false; rec.note = null; renderPanel(); renderRow(CURRENT);
   });
-  $("mkManual").onclick = () => { rec.chosen = manualFromParsed(p); rec.manual = true; rec.validated = false; renderPanel(); renderRow(CURRENT); };
+  $("mkManual").onclick = () => { useManual(rec); renderPanel(); renderRow(CURRENT); toast("Creada a mano a partir del manuscrito: es la que irá a la biblioteca"); };
   const go = async () => {
     const q = $("reQ").value.trim(); if (!q) return;
     $("reGo").disabled = true; $("reGo").innerHTML = '<span class="spinner"></span>Buscando';
@@ -1078,7 +1316,7 @@ function renderPanel(){
       const all = more.concat(rec.candidates.filter(c => !more.some(m => (m.PMID && m.PMID === c.PMID) || (m.DOI && c.DOI && cleanDoi(m.DOI) === cleanDoi(c.DOI)))));
       rec.candidates = all.sort((a,b) => b.cmp.score - a.cmp.score).slice(0, 8);
       if (!more.length) toast("Sin resultados nuevos");
-      else { rec.chosen = stripCand(more[0]); rec.manual = false; rec.validated = false; rec.state = decideState(rec); rec.error = null; }
+      else { rec.chosen = useCand(rec, more[0]); rec.manual = false; rec.note = null; rec.validated = false; rec.state = decideState(rec); rec.error = null; }
     } catch (e){ toast(e.message); }
     renderPanel(); renderRow(CURRENT);
   };
@@ -1087,6 +1325,7 @@ function renderPanel(){
   if (form) form.querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => {
     const f = el.dataset.f, it = rec.chosen;
     if (f === "author") it.author = textToNames(el.value);
+    else if (f === "editor") it.editor = el.value.split(/;/).map(x => x.trim()).filter(Boolean).map(x => vancouverAuthorsToNames(x)[0] || {literal:x});
     else if (f === "accessed"){ if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)){ const [a,m,d] = el.value.split("-").map(Number); it.accessed = {"date-parts":[[a,m,d]]}; } else delete it.accessed; }
     else if (f === "type"){ it.type = el.value; if (it.type === "webpage" && !accessedParts(it) && p.accessed) it.accessed = {"date-parts":[p.accessed]}; rec.manual = true; rec.validated = false; renderPanel(); renderRow(CURRENT); return; }
     else if (f === "year"){ const dp = (it.issued && it.issued["date-parts"] && it.issued["date-parts"][0]) || []; dp[0] = +el.value || undefined; it.issued = {"date-parts":[dp.filter(x => x != null)]}; }
@@ -1094,7 +1333,7 @@ function renderPanel(){
     rec.manual = true; rec.validated = false;
     if (!it.sources || !it.sources.includes("manual")) it.sources = (it.sources || [it.source]).concat("manual");
     $("pv").textContent = vancouver(it);
-    $("pState").innerHTML = `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>`;
+    $("pState").innerHTML = stateHtml(rec);
   }));
   if ($("auList")) renderAuthors(rec);
   $("pBody").querySelectorAll("[data-agency]").forEach(b => b.onclick = () => {
@@ -1122,7 +1361,7 @@ function renderAuthors(rec){
   </div>`).join("") || `<p class="small muted" style="margin:4px 0">Sin autores.</p>`;
   const changed = () => { rec.manual = true; rec.validated = false;
     if (!it.sources || !it.sources.includes("manual")) it.sources = (it.sources || [it.source]).concat("manual");
-    $("pv").textContent = vancouver(it); $("pState").innerHTML = `<span class="chip s-${rec.state}">${STATE_LABEL[rec.state]}</span>`; };
+    $("pv").textContent = vancouver(it); $("pState").innerHTML = stateHtml(rec); };
   box.querySelectorAll(".aurow").forEach(row => {
     const k = +row.dataset.k, a = list[k];
     row.querySelectorAll("input").forEach(inp => inp.oninput = () => { a[inp.dataset.ak] = inp.value; if (inp.dataset.ak === "literal") a.literal = inp.value; changed(); });
@@ -1185,10 +1424,13 @@ function finalItems(){
     const out = {id, type: it.type === "smpc" ? "report" : it.type === "guideline" ? (it["container-title"] ? "article-journal" : "report") : it.type, title:it.title};
     if (it.type === "smpc"){ out.genre = it.genre || "Ficha técnica"; }
     if (it.type === "guideline"){ out.genre = it.genre || "Guía de práctica clínica"; }
-    for (const k of ["author","editor","container-title","container-title-short","issued","volume","issue","page","publisher","publisher-place","DOI","PMID","PMCID","ISSN","ISBN","URL","edition","accessed","language"]) if (it[k] && !(Array.isArray(it[k]) && !it[k].length)) out[k] = it[k];
+    for (const k of ["author","editor","container-title","container-title-short","issued","volume","issue","page","publisher","publisher-place","DOI","PMID","PMCID","ISSN","ISBN","URL","edition","accessed","language","genre","number","collection-title","event-title","event-place"]) if (it[k] && !(Array.isArray(it[k]) && !it[k].length)) out[k] = it[k];
     out.note = `srb-id: ${id}`;
-    out.srb = {docType: it.type === "smpc" ? "ficha-tecnica" : it.type === "guideline" ? "guia-clinica" : undefined, source:{tool:"Buscador de referencias (Citador)", from:(it.sources || [it.source]).join("+"), manuscriptRef:r.n, original:r.raw, validated:r.validatedAt, editedByHand:!!r.manual},
-      qc:{state:r.state, differences:diffsFor(r), retracted:!!it.retracted, retractionNote:it.retractionNote || undefined}};
+    out.srb = {docType: it.type === "smpc" ? "ficha-tecnica" : it.type === "guideline" ? "guia-clinica" : undefined, code: it.code || undefined,
+      source:{tool:"Buscador de referencias (Citador)", from:(it.sources || [it.source]).join("+"), manuscriptRef:r.n, original:r.raw, validated:r.validatedAt, editedByHand:!!r.manual, createdByHand:!!r.createdByHand},
+      qc:{state:r.state, differences:diffsFor(r), retracted:!!it.retracted, retractionNote:it.retractionNote || undefined, concern:it.concern || undefined,
+        checkedAt: (it.sources || [it.source]).some(x => x === "pubmed" || x === "crossref") ? (r.searchedAt || new Date().toISOString()) : undefined,
+        checkedWith: (it.sources || [it.source]).filter(x => x !== "manual").map(x => x === "pubmed" ? "PubMed" : "Crossref").join(" + ") || undefined}};
     return out;
   });
 }
